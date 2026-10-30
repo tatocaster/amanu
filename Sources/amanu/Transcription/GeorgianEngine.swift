@@ -1,43 +1,47 @@
 import CTranscribe
 import Foundation
 
-struct GigaAMCapabilities: Equatable, Sendable {
+struct GeorgianCapabilities: Equatable, Sendable {
     /// True when the loaded model handles long audio internally via
     /// `TRANSCRIBE_FEATURE_LONG_FORM` and reports `max_audio_ms == 0`.
     let handlesLongForm: Bool
     /// Single-call audio limit in seconds when `handlesLongForm` is false.
     let maxAudioSeconds: TimeInterval?
 
-    static let longForm = GigaAMCapabilities(handlesLongForm: true, maxAudioSeconds: nil)
+    static let longForm = GeorgianCapabilities(handlesLongForm: true, maxAudioSeconds: nil)
 
-    static func chunked(maxAudioSeconds: TimeInterval? = 20) -> GigaAMCapabilities {
-        GigaAMCapabilities(handlesLongForm: false, maxAudioSeconds: maxAudioSeconds)
+    static func chunked(maxAudioSeconds: TimeInterval? = 20) -> GeorgianCapabilities {
+        GeorgianCapabilities(handlesLongForm: false, maxAudioSeconds: maxAudioSeconds)
     }
 }
 
-protocol GigaAMRuntime: Sendable {
+protocol GeorgianRuntime: Sendable {
     func prepare(model: URL) async throws
-    func capabilities() async -> GigaAMCapabilities
+    func capabilities() async -> GeorgianCapabilities
     func transcribe(samples: [Float]) async throws -> [TranscriptSegment]
     func release() async
 }
 
-struct GigaAMToken: Equatable, Sendable {
+struct GeorgianToken: Equatable, Sendable {
     let start: TimeInterval
     let end: TimeInterval
     let text: String
 }
 
-/// Russian local transcription through Handy's transcribe.cpp GigaAM port.
+/// Georgian local transcription: a FastConformer RNN-T trained by
+/// EchoesML/Georgian-NeMo, converted to GGUF by LeonardoDaviti, and run
+/// through the same transcribe.cpp runtime that GigaAM runs on upstream.
 ///
-/// Modern transcribe.cpp models (v0.4.1+, including GigaAM v4) expose
-/// `TRANSCRIBE_FEATURE_LONG_FORM` with `max_audio_ms == 0` and handle long
-/// recordings internally with overlapping windows. Passing the whole track in
-/// one call avoids cutting words at arbitrary seams and eliminates failures on
-/// sub-20 ms tail chunks. Older/bounded models fall back to bounded chunking.
-actor GigaAMEngine: TranscriptionEngine {
+/// Meeting tracks are still decoded as bounded 20-second pieces by default.
+/// From transcribe.cpp 0.6.0 the Parakeet family this model loads as reports
+/// `TRANSCRIBE_FEATURE_LONG_FORM`, so passing `chunkDuration: nil` hands the
+/// whole track to the runtime the way upstream's GigaAM v4 engine does. The
+/// default stays at 20 seconds because that is the chunking the Georgian
+/// model was validated with; switching means re-checking it on real Georgian
+/// meetings first.
+actor GeorgianEngine: TranscriptionEngine {
     enum Progress: Equatable, Sendable {
-        case downloading(GigaAMModelStore.Progress)
+        case downloading(GeorgianModelStore.Progress)
         case transcribing(Double)
     }
 
@@ -57,7 +61,7 @@ actor GigaAMEngine: TranscriptionEngine {
             case .unreadableAudio(let url, let error):
                 return "unreadable or empty audio \(url.lastPathComponent)"
                     + (error.map { ": \($0)" } ?? "")
-            case .invalidChunkDuration: return "GigaAM chunk duration must be greater than zero"
+            case .invalidChunkDuration: return "Georgian chunk duration must be greater than zero"
             }
         }
     }
@@ -68,25 +72,25 @@ actor GigaAMEngine: TranscriptionEngine {
     private static let fallbackChunkDuration: TimeInterval = 20
     private static let readBatchSamples = 60 * 16_000
 
-    nonisolated let name = "gigaam"
+    nonisolated let name = "georgian"
     nonisolated let model: String
     nonisolated let input: TranscriptionInput = .perTrack
 
-    private let modelStore: GigaAMModelStore
-    private let runtime: any GigaAMRuntime
+    private let modelStore: GeorgianModelStore
+    private let runtime: any GeorgianRuntime
     private let languagePolicy: TranscriptionLanguagePolicy
     private let explicitChunkDuration: TimeInterval?
     private let progress: @Sendable (Progress) -> Void
 
     init(
-        modelStore: GigaAMModelStore = .init(),
-        runtime: any GigaAMRuntime = GigaAMCPPRuntime(),
-        chunkDuration: TimeInterval? = nil,
+        modelStore: GeorgianModelStore = .init(),
+        runtime: any GeorgianRuntime = GeorgianCPPRuntime(),
+        chunkDuration: TimeInterval? = 20,
         progress: @escaping @Sendable (Progress) -> Void = { _ in }
     ) {
         self.modelStore = modelStore
         self.runtime = runtime
-        languagePolicy = Config.transcriptionLanguagePolicy(for: "gigaam")
+        languagePolicy = Config.transcriptionLanguagePolicy(for: "georgian")
         explicitChunkDuration = chunkDuration
         self.progress = progress
         model = modelStore.manifest.id
@@ -193,15 +197,15 @@ actor GigaAMEngine: TranscriptionEngine {
 
     func release() async { await runtime.release() }
 
-    /// Assemble SentencePiece token timings (such as GigaAM v4's RNNT output,
-    /// where `transcribe.cpp` reports token-level timestamps and zero
-    /// pre-grouped segments) into timed segments suitable for interleaving two
-    /// tracks in a conversation.
+    /// Assemble SentencePiece token timings (RNN-T output, where
+    /// `transcribe.cpp` reports token-level timestamps and zero pre-grouped
+    /// segments) into timed segments suitable for interleaving two tracks in a
+    /// conversation.
     ///
     /// Mirrors `ParakeetEngine`'s grouping: break on a silence gap (> 1 s),
     /// sentence-ending punctuation, or a hard word cap so long unpunctuated
     /// turns still split cleanly.
-    static func segments(from tokens: [GigaAMToken]) -> [TranscriptSegment] {
+    static func segments(from tokens: [GeorgianToken]) -> [TranscriptSegment] {
         struct TimedWord {
             var start: TimeInterval
             var end: TimeInterval
@@ -283,7 +287,7 @@ actor GigaAMEngine: TranscriptionEngine {
     }
 }
 
-private final class GigaAMCPPRuntime: GigaAMRuntime, @unchecked Sendable {
+private final class GeorgianCPPRuntime: GeorgianRuntime, @unchecked Sendable {
     enum RuntimeError: Swift.Error, CustomStringConvertible {
         case openFailed(String)
         case notPrepared
@@ -291,9 +295,9 @@ private final class GigaAMCPPRuntime: GigaAMRuntime, @unchecked Sendable {
 
         var description: String {
             switch self {
-            case .openFailed(let message): return "transcribe.cpp could not load GigaAM: \(message)"
-            case .notPrepared: return "GigaAM used before prepare()"
-            case .runFailed(let message): return "GigaAM transcription failed: \(message)"
+            case .openFailed(let message): return "transcribe.cpp could not load the Georgian model: \(message)"
+            case .notPrepared: return "Georgian engine used before prepare()"
+            case .runFailed(let message): return "Georgian transcription failed: \(message)"
             }
         }
     }
@@ -302,10 +306,10 @@ private final class GigaAMCPPRuntime: GigaAMRuntime, @unchecked Sendable {
     private var session: OpaquePointer?
 
     func prepare(model: URL) async throws {
-        try await DedicatedThread.run("gigaam load") { [self] in try load(model) }
+        try await DedicatedThread.run("georgian load") { [self] in try load(model) }
     }
 
-    func capabilities() async -> GigaAMCapabilities {
+    func capabilities() async -> GeorgianCapabilities {
         lock.withLock {
             guard let session, let model = transcribe_get_model(session) else {
                 return .chunked()
@@ -339,21 +343,21 @@ private final class GigaAMCPPRuntime: GigaAMRuntime, @unchecked Sendable {
     }
 
     func transcribe(samples: [Float]) async throws -> [TranscriptSegment] {
-        let state = GigaAMRunState()
+        let state = GeorgianRunState()
         return try await withTaskCancellationHandler {
-            try await DedicatedThread.run("gigaam") { [self] in try decode(samples, state) }
+            try await DedicatedThread.run("georgian") { [self] in try decode(samples, state) }
         } onCancel: {
             state.cancel()
         }
     }
 
-    private func decode(_ samples: [Float], _ state: GigaAMRunState) throws -> [TranscriptSegment] {
-        guard samples.count >= GigaAMEngine.minimumSamples else { return [] }
+    private func decode(_ samples: [Float], _ state: GeorgianRunState) throws -> [TranscriptSegment] {
+        guard samples.count >= GeorgianEngine.minimumSamples else { return [] }
         return try lock.withLock {
             guard let session else { throw RuntimeError.notPrepared }
             transcribe_set_abort_callback(session, { opaque in
                 guard let opaque else { return false }
-                return Unmanaged<GigaAMRunState>.fromOpaque(opaque)
+                return Unmanaged<GeorgianRunState>.fromOpaque(opaque)
                     .takeUnretainedValue().cancelled
             }, Unmanaged.passUnretained(state).toOpaque())
             defer { transcribe_set_abort_callback(session, nil, nil) }
@@ -389,7 +393,7 @@ private final class GigaAMCPPRuntime: GigaAMRuntime, @unchecked Sendable {
             }
             let wordCount = Int(transcribe_n_words(session))
             if wordCount > 0 {
-                var wordTokens: [GigaAMToken] = []
+                var wordTokens: [GeorgianToken] = []
                 wordTokens.reserveCapacity(wordCount)
                 for index in 0..<wordCount {
                     var row = transcribe_word()
@@ -401,12 +405,12 @@ private final class GigaAMCPPRuntime: GigaAMRuntime, @unchecked Sendable {
                     let end = max(start, Double(row.t1_ms) / 1000)
                     wordTokens.append(.init(start: start, end: end, text: "▁" + String(cString: raw)))
                 }
-                let segments = GigaAMEngine.segments(from: wordTokens)
+                let segments = GeorgianEngine.segments(from: wordTokens)
                 if !segments.isEmpty { return segments }
             }
             let tokenCount = Int(transcribe_n_tokens(session))
             if tokenCount > 0 {
-                var tokens: [GigaAMToken] = []
+                var tokens: [GeorgianToken] = []
                 tokens.reserveCapacity(tokenCount)
                 for index in 0..<tokenCount {
                     var row = transcribe_token()
@@ -418,7 +422,7 @@ private final class GigaAMCPPRuntime: GigaAMRuntime, @unchecked Sendable {
                     let end = max(start, Double(row.t1_ms) / 1000)
                     tokens.append(.init(start: start, end: end, text: String(cString: raw)))
                 }
-                let segments = GigaAMEngine.segments(from: tokens)
+                let segments = GeorgianEngine.segments(from: tokens)
                 if !segments.isEmpty { return segments }
             }
             guard let raw = transcribe_full_text(session) else { return [] }
@@ -448,7 +452,7 @@ private final class GigaAMCPPRuntime: GigaAMRuntime, @unchecked Sendable {
     }
 }
 
-private final class GigaAMRunState: @unchecked Sendable {
+private final class GeorgianRunState: @unchecked Sendable {
     private let lock = NSLock()
     private var value = false
     var cancelled: Bool { lock.withLock { value } }

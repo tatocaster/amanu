@@ -493,7 +493,7 @@ enum DoctorReport {
         case "whisper": return checkVerifiedLocal(
             name: "whisper", downloaded: WhisperModelStore().bytesOnDisk > 0, sizeLabel: "~550 MB")
         case "gigaam": return checkVerifiedLocal(
-            name: "gigaam", downloaded: GigaAMModelStore().bytesOnDisk > 0, sizeLabel: "~260 MB")
+            name: "gigaam", downloaded: GeorgianModelStore().bytesOnDisk > 0, sizeLabel: "~260 MB")
         default: return checkParakeet()
         }
     }
