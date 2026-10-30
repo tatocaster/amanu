@@ -180,8 +180,10 @@ enum SettingsSchema {
                 Entry(["transcription", "local_engine"],
                       localised("Local engine", "Локальный движок"),
                       localised(
-                          "Which private model auto uses when the cloud is unavailable. Whisper and georgian run on Intel CPUs.",
-                          "Какую локальную модель auto использует, когда облако недоступно. Whisper и georgian работают на Intel."),
+                          "Which private model auto uses when the cloud is unavailable. Whisper and georgian run on Intel CPUs; "
+                              + "georgian transcribes Georgian only.",
+                          "Какую локальную модель auto использует, когда облако недоступно. Whisper и georgian работают на Intel; "
+                              + "georgian расшифровывает только грузинский."),
                       .choice(["whisper", "georgian"]),
                       default: "whisper", askedInSetup: true),
             ]
@@ -200,8 +202,10 @@ enum SettingsSchema {
             Entry(["transcription", "local_engine"],
                   localised("Local engine", "Локальный движок"),
                   localised(
-                      "Which private model auto uses when the cloud is unavailable.",
-                      "Какую локальную модель auto использует, когда облако недоступно."),
+                      "Which private model auto uses when the cloud is unavailable. "
+                          + "georgian transcribes Georgian only.",
+                      "Какую локальную модель auto использует, когда облако недоступно. "
+                          + "georgian расшифровывает только грузинский."),
                   .choice(["parakeet", "whisper", "georgian"]),
                   default: "parakeet", askedInSetup: true),
             Entry(["transcription", "model"], localised("Parakeet model", "Модель parakeet"),
