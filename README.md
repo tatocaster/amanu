@@ -18,7 +18,7 @@ on your computer.
 | Requirements | macOS 14.2 or later; universal app | Windows 11 24H2 or later, x64 |
 | Signing | Apple Developer ID, notarized | Microsoft Artifact Signing, Fands Software LLC |
 | Recording | Automatic and manual; microphone and call audio | Automatic and manual; microphone and call audio |
-| Local transcription | Parakeet, Whisper, GigaAM on Apple Silicon | Parakeet, Whisper, GigaAM on x64 |
+| Local transcription | Parakeet, Whisper, Georgian on Apple Silicon | Parakeet, Whisper, Georgian on x64 |
 | Cloud transcription | AssemblyAI, OpenAI, ElevenLabs | AssemblyAI, OpenAI, ElevenLabs |
 | Summaries | Claude Code, Codex, Anthropic, OpenAI, OpenAI-compatible, Ollama | Claude Code, Codex, Anthropic, OpenAI, OpenAI-compatible, Ollama |
 | Live transcript | Separate local streaming model | Separate local streaming model |
@@ -65,7 +65,7 @@ can be published at different times; release tags and update feeds remain separa
 Recording always happens on your computer. Amanu can also transcribe and
 summarize a meeting without sending its contents anywhere:
 
-- Parakeet, Whisper, and GigaAM provide local transcription. macOS local
+- Parakeet, Whisper, and Georgian provide local transcription. macOS local
   transcription requires Apple Silicon; the Windows app bundles its x64
   runtime and downloads the selected model from Settings.
 - The optional live transcript runs locally.
@@ -271,7 +271,7 @@ are included in this repository. Amanu has no published Chocolatey package yet.
 - macOS 14.2 or later.
 - Apple Silicon for Parakeet, live transcription, and local speaker diarization.
 - The distributed app is universal (`arm64` and `x86_64`). On Intel, recording,
-  cloud transcription, and local Whisper/GigaAM on CPU are available, though
+  cloud transcription, and local Whisper/Georgian on CPU are available, though
   the app has not yet been validated on physical Intel hardware. See
   [Old Macs](docs/old-macs.md) for the measured boundaries.
 
@@ -456,13 +456,15 @@ only explicit decisions (including a chosen language mode). A compact example:
   launch. With transcription off it runs once the recording is archived; a
   recording that could not be transcribed does not run it.
 - `transcription.*` covers `enabled`, `engine`, `cloud`, `local_engine`, `model`, `language`, and `local_diarization`.
-  `local_engine` is `parakeet` by default on Apple Silicon (or `whisper` on Intel), `whisper`, or `gigaam`; Whisper
-  downloads about 550 MB once. GigaAM v4 downloads about 255 MB and runs
-  locally through Handy's `transcribe.cpp` Metal/CPU runtime. It is Russian-only;
+  `local_engine` is `parakeet` by default on Apple Silicon (or `whisper` on Intel), `whisper`, or `georgian`; Whisper
+  downloads about 550 MB once. Georgian downloads about 135 MB and runs
+  locally through Handy's `transcribe.cpp` Metal/CPU runtime. It is Georgian-only;
   Amanu splits long recordings into 20-second pieces to stay inside its trained
-  utterance window. `local_diarization` (off by default, Apple Silicon only)
-  splits voices on the remote track locally using FluidAudio's offline VBx
-  diarizer (~45 MB download on first use).
+  utterance window. The model is EchoesML/Georgian-NeMo, converted to GGUF by
+  LeonardoDaviti/Georgian-NeMo-GGUF with EchoesML's permission. It is released
+  for research and educational purposes only. `local_diarization` (off by
+  default, Apple Silicon only) splits voices on the remote track locally using
+  FluidAudio's offline VBx diarizer (~45 MB download on first use).
   On macOS, `transcription.whisper.vad` opts into local Silero speech detection
   before Whisper decoding (off by default, one additional verified 0.9 MB
   download). It can reduce text invented on silence, but can also miss very
@@ -475,7 +477,7 @@ only explicit decisions (including a chosen language mode). A compact example:
   default to automatic detection. Fixed mode does not silently add English.
   A model that cannot honour a fixed language reports an actionable error:
   Parakeet v3 offers script hints rather than a fixed recognition language;
-  GigaAM is Russian-only and Parakeet v2 is English-only.
+  Georgian is Georgian-only and Parakeet v2 is English-only.
   With no explicit mode, old `transcription.language` configurations keep
   their former primary-language-plus-English policy until the user selects
   a mode. The old `transcription.whisper.language` key is read only for legacy
@@ -596,7 +598,7 @@ before using this example offline.
 
 - `transcription.*` supports `enabled`, `engine`, `cloud`, `local_engine`,
   `language`, `openai.model`, and `assemblyai.speech_model`. Choose `parakeet`,
-  `whisper`, or `gigaam` for local processing, or `assemblyai`, `openai`, or
+  `whisper`, or `georgian` for local processing, or `assemblyai`, `openai`, or
   `elevenlabs` for a specific cloud engine. `auto` uses the configured cloud
   engine when available and otherwise the selected local engine.
 - `summary.*` supports `enabled`, `backend`, `language`, `model`,

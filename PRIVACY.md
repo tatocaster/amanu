@@ -9,7 +9,7 @@ choose.
 
 - Recording is local. Microphone audio, system audio, and optional live
   transcription are captured and stored on your computer.
-- Parakeet, Whisper, and GigaAM transcription run locally. The optional live
+- Parakeet, Whisper, and Georgian transcription run locally. The optional live
   transcript runs locally by default via a separate streaming model on both
   platforms; on macOS, if you explicitly choose Google Gemini, OpenAI, or
   Deepgram as the live provider, Amanu streams live microphone and system audio
