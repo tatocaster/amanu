@@ -24,7 +24,7 @@ struct TranscriptionLanguagePolicyTests {
         "Fixed Russian means Russian alone, not Russian plus English",
         .freshHome(config: #"{"transcription":{"language_mode":"fixed","language":" RU "}}"#))
     func fixedRussianIsShared() {
-        for engine in ["whisper", "openai", "assemblyai", "elevenlabs", "gigaam"] {
+        for engine in ["whisper", "openai", "assemblyai", "elevenlabs", "georgian"] {
             let policy = Config.transcriptionLanguagePolicy(for: engine)
             #expect(policy == .fixed("ru"))
             #expect(policy.expectedLanguages == ["ru"])
@@ -126,9 +126,9 @@ struct TranscriptionLanguagePolicyTests {
             try TranscriptionLanguagePolicy.fixed("ru").validate(engine: "parakeet", model: "v3")
         }
         #expect(throws: TranscriptionLanguagePolicy.ConfigurationError.self) {
-            try TranscriptionLanguagePolicy.fixed("en").validate(engine: "gigaam", model: "gigaam")
+            try TranscriptionLanguagePolicy.fixed("en").validate(engine: "georgian", model: "georgian")
         }
-        try TranscriptionLanguagePolicy.fixed("ru").validate(engine: "gigaam", model: "gigaam")
+        try TranscriptionLanguagePolicy.fixed("ka").validate(engine: "georgian", model: "georgian")
         try TranscriptionLanguagePolicy.fixed("en").validate(engine: "parakeet", model: "v2")
     }
 

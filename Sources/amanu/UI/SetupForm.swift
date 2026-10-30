@@ -429,9 +429,9 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
             ("whisper", "Whisper large-v3-turbo", localised(
                 "Best multilingual accuracy · about 550 MB",
                 "Лучшая точность на разных языках · около 550 МБ")),
-            ("gigaam", "GigaAM v4", localised(
-                "Alternative for Russian · about 255 MB",
-                "Альтернатива для русского · около 255 МБ")),
+            ("georgian", "Georgian (NeMo)", localised(
+                "Georgian only · about 135 MB",
+                "Только грузинский · около 135 МБ")),
         ]
         let localCards = localChoices.map { id, title, detail in
             let download = SetupLayout.actionButton(
@@ -1471,7 +1471,7 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
         parakeetStatus.stringValue = ""
         if engine == "whisper" {
             downloadWhisperIfNeeded()
-        } else if engine == "gigaam" {
+        } else if engine == "georgian" {
             downloadGeorgianIfNeeded()
         } else {
             downloadParakeetIfNeeded()
@@ -1481,7 +1481,7 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
     private func downloadGeorgianIfNeeded() {
         guard georgianModelStore.bytesOnDisk == 0, georgianDownloadTask == nil else { return }
         georgianDownloadTask = startVerifiedDownload(
-            engine: "gigaam",
+            engine: "georgian",
             asset: GeorgianModelStore.defaultManifest.id,
             download: { [georgianModelStore] progress in
                 _ = try await georgianModelStore.download(progress: progress)
@@ -1778,13 +1778,13 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
                 engine == "auto" && Platform.supportsAnyLocalEngine
                 ? localised(" Local fallback (\(local)): ", " Резервный локальный движок (\(local)): ") + unsupported
                 : " " + unsupported
-        } else if local == "gigaam" {
+        } else if local == "georgian" {
             note +=
                 engine == "auto"
                 ? localised(
-                    " The local fallback recognises Russian only.",
-                    " Резервный локальный движок распознаёт только русский.")
-                : localised(" This model recognises Russian only.", " Эта модель распознаёт только русский.")
+                    " The local fallback recognises Georgian only.",
+                    " Резервный локальный движок распознаёт только грузинский.")
+                : localised(" This model recognises Georgian only.", " Эта модель распознаёт только грузинский.")
         } else if local == "parakeet", Config.transcriptionModel() == "v2" {
             note +=
                 engine == "auto"
@@ -2024,7 +2024,7 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
         guard Platform.supportsLocalEngine(engine) else { return true }
         switch engine {
         case "whisper": return whisperModelStore.bytesOnDisk > 0
-        case "gigaam": return georgianModelStore.bytesOnDisk > 0
+        case "georgian": return georgianModelStore.bytesOnDisk > 0
         default: return parakeetIsHere()
         }
     }
@@ -2326,7 +2326,7 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
     private func localModel(_ id: String) -> ModelStorage.Model {
         switch id {
         case "whisper": return modelStorage.whisperModel()
-        case "gigaam": return modelStorage.georgianModel()
+        case "georgian": return modelStorage.georgianModel()
         default: return modelStorage.parakeet(version: ParakeetEngine.configuredVersion())
         }
     }
@@ -2338,7 +2338,7 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
     private func localModelIsDownloading(_ id: String) -> Bool {
         switch id {
         case "whisper": return whisperDownloadTask != nil
-        case "gigaam": return georgianDownloadTask != nil
+        case "georgian": return georgianDownloadTask != nil
         default: return parakeetDownload != nil
         }
     }
@@ -2346,7 +2346,7 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
     private func localModelMegabytes(_ id: String) -> Int {
         switch id {
         case "whisper": 550
-        case "gigaam": 255
+        case "georgian": 135
         default: Self.parakeetMegabytes
         }
     }

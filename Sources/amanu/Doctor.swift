@@ -486,14 +486,14 @@ enum DoctorReport {
             return Check(
                 name: "transcription",
                 status: .warn("parakeet needs Apple Silicon — will use local \(local) instead"),
-                remediation: "switch to whisper or gigaam in Settings, or add a cloud key"
+                remediation: "switch to whisper or georgian in Settings, or add a cloud key"
             )
         }
         switch local {
         case "whisper": return checkVerifiedLocal(
             name: "whisper", downloaded: WhisperModelStore().bytesOnDisk > 0, sizeLabel: "~550 MB")
-        case "gigaam": return checkVerifiedLocal(
-            name: "gigaam", downloaded: GeorgianModelStore().bytesOnDisk > 0, sizeLabel: "~260 MB")
+        case "georgian": return checkVerifiedLocal(
+            name: "georgian", downloaded: GeorgianModelStore().bytesOnDisk > 0, sizeLabel: "~135 MB")
         default: return checkParakeet()
         }
     }

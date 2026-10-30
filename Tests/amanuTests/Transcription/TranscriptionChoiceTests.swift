@@ -227,7 +227,7 @@ struct TranscriptionChoiceTests {
     }
 
     /// The Intel half of the universal binary: Parakeet needs Apple Silicon,
-    /// while Whisper and GigaAM run locally on x86_64 CPUs.
+    /// while Whisper and the Georgian engine run locally on x86_64 CPUs.
     @Test("Without local models the local switch is always off")
     func intel() {
         #expect(!Self.read("auto", localModels: false).local)
@@ -236,13 +236,13 @@ struct TranscriptionChoiceTests {
         #expect(Self.read("auto", localModels: false).cloud)
     }
 
-    @Test("On Intel Macs Whisper and GigaAM stay available while Parakeet resolves to Whisper")
-    func intelSupportsWhisperAndGigaAM() {
+    @Test("On Intel Macs Whisper and Georgian stay available while Parakeet resolves to Whisper")
+    func intelSupportsWhisperAndGeorgian() {
         #expect(Platform.supportsLocalEngine("whisper", appleSilicon: false))
-        #expect(Platform.supportsLocalEngine("gigaam", appleSilicon: false))
+        #expect(Platform.supportsLocalEngine("georgian", appleSilicon: false))
         #expect(!Platform.supportsLocalEngine("parakeet", appleSilicon: false))
         #expect(Platform.resolvedLocalEngine("parakeet", appleSilicon: false) == "whisper")
-        #expect(Platform.resolvedLocalEngine("gigaam", appleSilicon: false) == "gigaam")
+        #expect(Platform.resolvedLocalEngine("georgian", appleSilicon: false) == "georgian")
 
         let choice = TranscriptionChoice.read(
             engine: "auto", cloudProvider: "assemblyai", enabled: true,
@@ -250,12 +250,12 @@ struct TranscriptionChoiceTests {
         #expect(choice.local)
         #expect(choice.localEngine == "whisper")
 
-        let gigaam = TranscriptionChoice.read(
-            engine: "gigaam", cloudProvider: "assemblyai", enabled: true,
+        let georgian = TranscriptionChoice.read(
+            engine: "georgian", cloudProvider: "assemblyai", enabled: true,
             localModels: true, localEngine: "parakeet", appleSilicon: false)
-        #expect(gigaam.local)
-        #expect(!gigaam.cloud)
-        #expect(gigaam.localEngine == "gigaam")
+        #expect(georgian.local)
+        #expect(!georgian.cloud)
+        #expect(georgian.localEngine == "georgian")
     }
 
     /// An engine name from a future version, or a typo, is auto — the same

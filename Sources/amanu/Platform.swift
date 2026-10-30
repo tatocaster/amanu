@@ -3,7 +3,7 @@
 /// amanu ships as one universal binary, so the same release runs on Apple
 /// Silicon and on Intel Macs. FluidAudio's Core ML pipelines (Parakeet,
 /// Nemotron live transcription, and local VBx diarization) require Apple
-/// Silicon and reject x86_64 outright. Whisper (`whisper.cpp`) and GigaAM
+/// Silicon and reject x86_64 outright. Whisper (`whisper.cpp`) and Georgian
 /// (`transcribe.cpp`) ship universal CPU/Metal frameworks and run on both
 /// Apple Silicon and Intel Macs.
 enum Platform {
@@ -21,7 +21,7 @@ enum Platform {
     /// Compatibility alias for Apple Silicon Core ML capabilities.
     static var supportsLocalModels: Bool { supportsAppleSiliconModels }
 
-    /// Whether at least one local transcription engine (Whisper or GigaAM) can
+    /// Whether at least one local transcription engine (Whisper or Georgian) can
     /// run on this architecture.
     static let supportsAnyLocalEngine = true
 
@@ -31,7 +31,7 @@ enum Platform {
         appleSilicon: Bool = supportsAppleSiliconModels
     ) -> Bool {
         switch engine {
-        case "whisper", "gigaam": return true
+        case "whisper", "georgian": return true
         case "parakeet": return appleSilicon
         default: return false
         }
