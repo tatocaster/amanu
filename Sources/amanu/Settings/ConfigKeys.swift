@@ -26,7 +26,11 @@ extension Config {
         case transcriptionOpenAIModel = "transcription.openai.model"
         case transcriptionOpenAIKeyPath = "transcription.openai.api_key_path"
         case transcriptionModel = "transcription.model"
+        case transcriptionLocalDiarization = "transcription.local_diarization"
         case transcriptionLanguage = "transcription.language"
+        case transcriptionLanguageMode = "transcription.language_mode"
+        case whisperVAD = "transcription.whisper.vad"
+        case legacyWhisperLanguage = "transcription.whisper.language"
         case assemblyAIKey = "transcription.assemblyai.api_key"
         case assemblyAIKeyPath = "transcription.assemblyai.api_key_path"
         case assemblyAISpeechModel = "transcription.assemblyai.speech_model"
@@ -53,6 +57,7 @@ extension Config {
         case autoRecordIgnoreApps = "auto_record.ignore_apps"
         case systemAudio = "system_audio"
         case calendar
+        case excludedCalendarIDs = "excluded_calendar_ids"
         case dockIcon = "dock_icon"
         case menuBarIcon = "menu_bar_icon"
         case window

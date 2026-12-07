@@ -48,6 +48,7 @@ actor GeorgianEngine: TranscriptionEngine {
 
     private let modelStore: GeorgianModelStore
     private let runtime: any GeorgianRuntime
+    private let languagePolicy: TranscriptionLanguagePolicy
     private let maximumSamples: Int
     private let progress: @Sendable (Progress) -> Void
 
@@ -59,12 +60,14 @@ actor GeorgianEngine: TranscriptionEngine {
     ) {
         self.modelStore = modelStore
         self.runtime = runtime
+        languagePolicy = Config.transcriptionLanguagePolicy(for: "georgian")
         maximumSamples = Int((chunkDuration * 16_000).rounded())
         self.progress = progress
         model = modelStore.manifest.id
     }
 
     func prepare() async throws {
+        try languagePolicy.validate(engine: name, model: model)
         let modelURL = try await modelStore.download { [progress] update in
             progress(.downloading(update))
         }
@@ -186,6 +189,14 @@ private final class GeorgianCPPRuntime: GeorgianRuntime, @unchecked Sendable {
         lock.withLock {
             transcribe_session_free(session)
             session = nil
+        }
+    }
+
+    deinit {
+        lock.withLock {
+            if let session {
+                transcribe_session_free(session)
+            }
         }
     }
 

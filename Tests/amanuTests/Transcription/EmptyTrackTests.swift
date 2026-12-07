@@ -39,6 +39,56 @@ struct EmptyTrackTests {
         #expect(!TranscriptionFailurePolicy.hasGivenUp(on: dir))
     }
 
+    /// A system tap that delivered nothing but zeros for the whole meeting
+    /// sent Whisper a line of "Thank you." every 30 seconds (#69).
+    @Test("A track of digital silence is not sent to the engine")
+    func digitallySilentTrackIsSkipped() async throws {
+        let recordings = try TestRecordings()
+        defer { recordings.remove() }
+        let dir = try recordings.session("2026-09-28-a")
+        let system = dir.appendingPathComponent("system.caf")
+        try FileManager.default.removeItem(at: system)
+        try TestAudio.write(to: system, seconds: 3) { _, _ in 0 }
+        let engine = Self.strictLocalEngine()
+
+        try await TranscriptionCoordinator(engine: engine, onStop: { nil }).transcribeNow(dir)
+
+        #expect(PostProcessor.readTranscript(dir)?.segments.map(\.speaker) == ["me"])
+        #expect(engine.counts.heard.map(\.lastPathComponent) == ["mic.caf"])
+    }
+
+    @Test("A silent channel inside a compressed stereo archive is skipped too")
+    func digitallySilentArchivedChannelIsSkipped() async throws {
+        let recordings = try TestRecordings()
+        defer { recordings.remove() }
+        let dir = try recordings.session("2026-09-28-a")
+        let system = dir.appendingPathComponent("system.caf")
+        try FileManager.default.removeItem(at: system)
+        try TestAudio.write(to: system, seconds: 2) { _, _ in 0 }
+        TrackCompressor.compress(sessionDir: dir)
+        let engine = Self.strictLocalEngine()
+
+        try await TranscriptionCoordinator(engine: engine, onStop: { nil }).transcribeNow(dir)
+
+        #expect(PostProcessor.readTranscript(dir)?.segments.map(\.speaker) == ["me"])
+        #expect(engine.counts.heard.count == 1)
+    }
+
+    @Test("A quiet track that is not silence is still transcribed")
+    func quietTrackIsTranscribed() async throws {
+        let recordings = try TestRecordings()
+        defer { recordings.remove() }
+        let dir = try recordings.session("2026-09-28-a")
+        let system = dir.appendingPathComponent("system.caf")
+        try FileManager.default.removeItem(at: system)
+        try TestAudio.writeTone(to: system, seconds: 3, frequency: 440, amplitude: 0.005)
+        let engine = Self.strictLocalEngine()
+
+        try await TranscriptionCoordinator(engine: engine, onStop: { nil }).transcribeNow(dir)
+
+        #expect(engine.counts.heard.map(\.lastPathComponent).sorted() == ["mic.caf", "system.caf"])
+    }
+
     @Test("A zero-byte track is silence too")
     func zeroByteTrackIsSilent() async throws {
         let recordings = try TestRecordings()
@@ -83,6 +133,34 @@ struct EmptyTrackTests {
             try await TranscriptionCoordinator(engine: engine, onStop: { nil }).transcribeNow(dir)
         }
         #expect(engine.counts.heard.isEmpty)
+    }
+
+    @Test("Parakeet rejects a track with more frames than the converter can address")
+    func oversizedParakeetTrack() async throws {
+        let recordings = try TestRecordings()
+        defer { recordings.remove() }
+        let dir = try recordings.session("2026-09-28-a")
+        let url = dir.appendingPathComponent("system.caf")
+        let frameCount: AVAudioFramePosition = 4_294_967_296
+        // CAF header for 44.1 kHz stereo Int16. The audio area is sparse.
+        let header = try #require(Data(base64Encoded: "Y2FmZgABAABkZXNjAAAAAAAAACBA5YiAAAAAAGxwY20AAAACAAAABAAAAAEAAAACAAAAEGRhdGEAAAAEAAAABAAAAAA="))
+        try header.write(to: url)
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.truncate(atOffset: UInt64(header.count) + UInt64(frameCount) * 4)
+        try handle.close()
+        #expect(try AVAudioFile(forReading: url).length == frameCount)
+
+        do {
+            _ = try await ParakeetEngine().transcribe(url)
+            Issue.record("Expected an oversized audio error")
+        } catch {
+            #expect((error as? TranscriptionFailure)?.isPermanent == true)
+            #expect(String(describing: error).contains("4294967296"))
+            #expect(TranscriptionFailurePolicy.record(error, for: dir, engine: nil) == .retired)
+            #expect(TranscriptionFailurePolicy.hasGivenUp(on: dir))
+            #expect(TranscriptionCoordinator.pendingSessions(in: recordings.root).isEmpty)
+            #expect(FileManager.default.fileExists(atPath: url.path))
+        }
     }
 
     @Test("Unreadable audio is permanent in every local engine")

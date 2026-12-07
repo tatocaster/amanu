@@ -10,10 +10,14 @@ This document is for people changing the implementation.
 
 ## App Nap
 
-The app holds a `userInitiated` activity for its whole life and a
-sleep-blocking one while recording. Remove either and the symptoms are
-confusing rather than obvious: IPC that answers seconds late, timers that
-drift, a request obeyed after the caller gave up.
+The app holds `userInitiatedAllowingIdleSystemSleep` for its whole life, and a
+sleep-blocking activity while recording and while transcribing. Remove the
+first and the symptoms are confusing rather than obvious: IPC that answers
+seconds late, timers that drift, a request obeyed after the caller gave up.
+Remove the others and the Mac sleeps in the middle of a meeting or its
+transcript. Plain `userInitiated` is not the App Nap opt-out it looks like: it
+includes `idleSystemSleepDisabled`, and holding it for the life of the app
+keeps the Mac awake for as long as amanu runs.
 
 ## `Bundle.main` and the symlink
 
@@ -116,13 +120,25 @@ up with the recording nor attributed to a speaker.
 speakers, and `chunking_strategy` is required with it for any audio over 30
 seconds — without that field the API answers 400 rather than transcribing.
 
-Its 25 MB per request is a real limit, not a guideline: the mix reaches it at
-around 55 minutes, so `AudioSlicer` cuts longer meetings up. Speaker labels are
-per request, so they are prefixed per piece rather than merged — the "A" of the
-second piece is not the "A" of the first, and treating them as one person would
-hand two strangers one name. That is not a theory: a four-minute mix run
-through the real API in four pieces on 19 August came back with the Russian
-voice labelled `1A` in the first piece and `4B` in the last.
+Its 25 MB per request is a real limit, and so is 1400 seconds of audio — the
+one a meeting reaches first. Until October 2026 `AudioSlicer` knew only the
+bytes, and every meeting over 23 minutes failed as permanent. A file over
+25 MB is refused with "Audio file might be corrupted or unsupported", which
+says nothing about size.
+
+Meetings are cut into five-minute pieces, in pauses, and sent in bounded
+parallel batches. Requests are streamed (`stream=true`): unstreamed, the server
+says nothing for minutes, and a stream that stops before `transcript.text.done`
+is retried rather than cached.
+
+Speaker labels are per request, so they are prefixed per piece rather than
+merged — the "A" of the second piece is not the "A" of the first, and treating
+them as one person would hand two strangers one name. What carries a voice
+across is `known_speaker_names[]` and `known_speaker_references[]`: the first
+piece goes ahead, and up to four of its voices (two to eight seconds of each as
+a 16 kHz mono WAV `data:` URL) go with every other piece, which then labels
+them `1A`, `1B`… itself. A voice first heard after the first piece still gets a
+label per piece.
 
 Both paths have been run against the API for real — one request, and four —
 which is what `requestLimit` being an init parameter is for: proving the sliced
@@ -511,3 +527,19 @@ versioned full package and is unaffected by installer naming.
 refuses missing referenced files; `Windows packaging metadata` tests this on Windows.
 The original Windows 0.6.4 assets remain immutable. Its corrected installer
 inventory was added as `assets.versioned.stable.json` with a separate checksum.
+
+## Signing without a timestamp can pass local checks and fail notarization
+
+During the 0.6.5 release, the dry run was accepted, but the publication build
+was rejected because `liblocalvqe.dylib` and `CTranscribe.framework` lacked
+secure timestamps in both architecture slices. The Makefile's fallback to
+`--timestamp=none` allowed the build and local signature checks to succeed.
+Check `codesign -dvvv` for `Timestamp=` on every nested binary before sending
+the DMG to Apple; checking the outer app alone misses this failure.
+
+Repair an unpublished build by signing the affected nested libraries with
+`--timestamp`, then signing the outer app again with its original identifier,
+entitlements and hardened runtime. Rebuild and sign the DMG and require an
+accepted notarization before publishing. Do not rebuild an already published
+asset. Retrieve `notarytool log` for the submission to identify the exact
+components instead of repeating the entire build without a diagnosis.

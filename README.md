@@ -9,7 +9,7 @@ speakers, writes a detailed summary, and keeps the complete record in an ordinar
 on your computer.
 
 [Website](https://amanu.me/) ·
-[Download for macOS](https://github.com/gsamat/amanu/releases/download/v0.6.5/amanu-v0.6.5-macos-universal.dmg) ·
+[Download for macOS](https://github.com/gsamat/amanu/releases/download/v0.6.6/amanu-v0.6.6-macos-universal.dmg) ·
 [Download for Windows](https://github.com/gsamat/amanu/releases/download/windows-v0.6.6/Amanu-0.6.6-Setup.exe) ·
 [MIT license](LICENSE)
 
@@ -25,7 +25,7 @@ on your computer.
 | Calendar context | Optional | No calendar integration |
 
 <!-- public-download-versions:start -->
-The current public downloads are macOS **0.6.5** and Windows **0.6.6**.
+The current public downloads are macOS **0.6.6** and Windows **0.6.6**.
 <!-- public-download-versions:end -->
 
 Release builds read their version from the root `VERSION` file. The platforms
@@ -263,11 +263,11 @@ are included in this repository. Amanu has no published Chocolatey package yet.
 ### macOS
 
 - macOS 14.2 or later.
-- Apple Silicon for local transcription and the live transcript.
-- The distributed app is universal (`arm64` and `x86_64`). On Intel, recording
-  and cloud transcription paths are available, but the app has not yet been
-  validated on physical Intel hardware. See [Old Macs](docs/old-macs.md) for
-  the measured boundaries.
+- Apple Silicon for Parakeet, live transcription, and local speaker diarization.
+- The distributed app is universal (`arm64` and `x86_64`). On Intel, recording,
+  cloud transcription, and local Whisper/Georgian on CPU are available, though
+  the app has not yet been validated on physical Intel hardware. See
+  [Old Macs](docs/old-macs.md) for the measured boundaries.
 
 The release is signed with an Apple Developer ID certificate and carries a
 stapled Apple notarization ticket.
@@ -358,8 +358,22 @@ amanu record stop
 amanu sessions               # list recordings and outstanding work
 amanu process <folder>       # finish or retry one meeting
 amanu format-transcripts     # rebuild AssemblyAI Markdown from saved transcripts
+amanu transcribe note.m4a    # transcribe a file: writes note.txt beside it
+amanu transcribe talk.mp4 --format srt --format vtt
+amanu transcribe *.m4a --output-dir ~/Transcripts
+amanu transcribe note.m4a --stdout | pbcopy
 amanu setup                  # reopen first-run setup
 ```
+
+`amanu transcribe` runs audio or video files through the same importer and
+transcription engine your configuration already chose, and writes `.txt`,
+`.srt`, or `.vtt` beside each file (or into `--output-dir`, or to `--stdout`).
+By default, standalone CLI files are cached by content hash under
+`~/Library/Application Support/amanu/cli-transcriptions` so re-exporting in
+another format reuses the transcript without cluttering `~/Recordings`, and
+speaker naming / summarization are skipped. Pass `--summary` to also name
+speakers and summarize, or `--save-to-recordings` to keep the session in your
+Recordings folder.
 
 Run `amanu --help` or `amanu <command> --help` for the complete command-line
 interface. Most people never need it: recording and post-processing are
@@ -389,7 +403,7 @@ app identifiers, and hooks differ. Settings saves only overrides of defaults.
 ### macOS
 
 Settings writes `~/.config/amanu/config.json`. The file is optional and stores
-only values that differ from the defaults. A compact example:
+only explicit decisions (including a chosen language mode). A compact example:
 
 ```json
 {
@@ -401,7 +415,7 @@ only values that differ from the defaults. A compact example:
     "enabled": true,
     "engine": "auto",
     "cloud": "assemblyai",
-    "language": "ru",
+    "language_mode": "auto",
     "assemblyai": { "api_key_path": "~/.config/amanu/keys/assemblyai" }
   },
   "auto_record": {
@@ -435,14 +449,36 @@ only values that differ from the defaults. A compact example:
   finishing the session, and a crash in between is made good by the next
   launch. With transcription off it runs once the recording is archived; a
   recording that could not be transcribed does not run it.
-- `transcription.*` covers `enabled`, `engine`, `cloud`, `local_engine`, `model`, and `language`.
-  `local_engine` is `parakeet` by default, `whisper`, or `georgian`; Whisper
+- `transcription.*` covers `enabled`, `engine`, `cloud`, `local_engine`, `model`, `language`, and `local_diarization`.
+  `local_engine` is `parakeet` by default on Apple Silicon (or `whisper` on Intel), `whisper`, or `georgian`; Whisper
   downloads about 550 MB once. Georgian downloads about 135 MB and runs
   locally through Handy's `transcribe.cpp` Metal/CPU runtime. It is Georgian-only;
   Amanu splits long recordings into 20-second pieces to stay inside its trained
   utterance window. The model is EchoesML/Georgian-NeMo, converted to GGUF by
   LeonardoDaviti/Georgian-NeMo-GGUF with EchoesML's permission. It is released
-  for research and educational purposes only.
+  for research and educational purposes only. `local_diarization` (off by
+  default, Apple Silicon only) splits voices on the remote track locally using
+  FluidAudio's offline VBx diarizer (~45 MB download on first use).
+  On macOS, `transcription.whisper.vad` opts into local Silero speech detection
+  before Whisper decoding (off by default, one additional verified 0.9 MB
+  download). It can reduce text invented on silence, but can also miss very
+  quiet speech; saved audio is unchanged.
+  On macOS, language selection is shared across final-transcript engines:
+  `transcription.language_mode` is `auto` (detect from audio, ignoring the saved
+  code) or `fixed` (use `transcription.language`, for example `ru`). In Settings,
+  both live in one **Recognition language** block; **Other language** accepts
+  a two-letter code without a duplicate Advanced field. New configurations
+  default to automatic detection. Fixed mode does not silently add English.
+  A model that cannot honour a fixed language reports an actionable error:
+  Parakeet v3 offers script hints rather than a fixed recognition language;
+  Georgian is Georgian-only and Parakeet v2 is English-only.
+  With no explicit mode, old `transcription.language` configurations keep
+  their former primary-language-plus-English policy until the user selects
+  a mode. The old `transcription.whisper.language` key is read only for legacy
+  Whisper configurations, never overrides the shared mode, and is removed
+  when the common language controls are saved. Opening Settings does not
+  rewrite the file. For example, Russian-only Whisper can use:
+  `"transcription": {"language_mode": "fixed", "language": "ru", "whisper": {"vad": true}}`.
   Provider overrides are `transcription.openai.model`,
   `transcription.openai.api_key_path`,
   `transcription.assemblyai.api_key`,
@@ -465,6 +501,10 @@ only values that differ from the defaults. A compact example:
   still stay excluded. Turn it on in Advanced settings; turning it off restores
   the configured call list. An explicit `apps: []` in the config also accepts
   any app, while clearing the list field in Settings restores the standard list.
+- In **Settings → Setup → Access → Calendar → Choose Calendars…**, uncheck calendars
+  to skip their events when naming recordings or starting them from calendar
+  events. All calendars are used by default. Amanu stores the unchecked
+  calendars in `excluded_calendar_ids`.
 - `speaker_names.*` covers `enabled`, `backend`, and `model`. Naming sends
   the transcript wherever `summary.backend` does, and to no model when
   summaries are off, unless `speaker_names.backend` names a backend of its own.

@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import os.lock
 import Testing
 
 @testable import amanu
@@ -200,6 +201,125 @@ struct MicRestartTests {
         #expect(attempts == [false])
     }
 
+    // MARK: - the main thread during a route change
+
+    /// The shape of 10 November 2026, without the device. The main thread is
+    /// waiting for the engine's queue, as it does inside `engine.stop()` and
+    /// the engine's `dealloc`, while that queue posts the configuration
+    /// change. Observed on the main operation queue, the post waits for the
+    /// main thread in turn and neither moves again; here that shows as the
+    /// wait timing out instead of as a test that never ends.
+    @Test("A configuration change posted while the main thread waits for the poster is not a deadlock")
+    func configurationChangeDoesNotWaitForTheMainThread() async {
+        let center = NotificationCenter()
+        let delivered = DispatchSemaphore(value: 0)
+        let deliveredOnMain = OSAllocatedUnfairLock(initialState: [Bool]())
+        let token = MicRecorder.observeConfigurationChanges(in: center) { _ in
+            deliveredOnMain.withLock { $0.append(pthread_main_np() != 0) }
+            delivered.signal()
+        }
+        defer { center.removeObserver(token) }
+
+        let engineQueue = DispatchQueue(label: "amanu.tests.engine")
+        let posted = DispatchSemaphore(value: 0)
+        let postReturned: Bool = await withCheckedContinuation { continuation in
+            DispatchQueue.main.async {
+                engineQueue.async {
+                    center.post(name: .AVAudioEngineConfigurationChange, object: nil)
+                    posted.signal()
+                }
+                continuation.resume(returning: posted.wait(timeout: .now() + 5) == .success)
+            }
+        }
+        #expect(postReturned, "the post waited for the main thread, which was waiting for it")
+
+        // Not waiting is half of it; the change still has to arrive, and on
+        // the main thread, where everything that acts on it lives.
+        let arrived: Bool = await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                continuation.resume(returning: delivered.wait(timeout: .now() + 5) == .success)
+            }
+        }
+        #expect(arrived)
+        #expect(deliveredOnMain.withLock { $0 } == [true])
+    }
+
+    @Test("The observer says which engine posted without keeping it alive")
+    func configurationChangeCarriesAnIdentityNotAReference() async {
+        final class Poster {
+            let gone: OSAllocatedUnfairLock<Bool>
+            init(gone: OSAllocatedUnfairLock<Bool>) { self.gone = gone }
+            deinit { gone.withLock { $0 = true } }
+        }
+        let gone = OSAllocatedUnfairLock(initialState: false)
+        let center = NotificationCenter()
+        let seen = OSAllocatedUnfairLock(initialState: [ObjectIdentifier?]())
+        let delivered = DispatchSemaphore(value: 0)
+        let token = MicRecorder.observeConfigurationChanges(in: center) { poster in
+            seen.withLock { $0.append(poster) }
+            delivered.signal()
+        }
+        defer { center.removeObserver(token) }
+
+        var poster: Poster? = Poster(gone: gone)
+        let identity = ObjectIdentifier(poster!)
+        center.post(name: .AVAudioEngineConfigurationChange, object: poster)
+        poster = nil
+        #expect(gone.withLock { $0 })
+
+        let arrived: Bool = await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                continuation.resume(returning: delivered.wait(timeout: .now() + 5) == .success)
+            }
+        }
+        #expect(arrived)
+        #expect(seen.withLock { $0 } == [identity])
+    }
+
+    /// `-[AVAudioEngine dealloc]` waits for the engine's queue, so where the
+    /// last reference is dropped is where the wait happens.
+    @Test("An engine that has been replaced is let go off the thread that replaced it")
+    @MainActor
+    func aRetiredEngineIsReleasedElsewhere() async {
+        final class Probe: @unchecked Sendable {
+            let onDeinit: @Sendable (Bool) -> Void
+            init(onDeinit: @escaping @Sendable (Bool) -> Void) { self.onDeinit = onDeinit }
+            deinit { onDeinit(pthread_main_np() != 0) }
+        }
+        let releasedOnMain: Bool = await withCheckedContinuation { continuation in
+            var probe: Probe? = Probe { continuation.resume(returning: $0) }
+            let retiring = MicRecorder.Retiring(probe!)
+            probe = nil
+            retiring.release()
+        }
+        #expect(!releasedOnMain)
+    }
+
+    /// The wait for the old engine keeps teardown ahead of setup. It must not
+    /// become the hang it replaced.
+    @Test("An engine that will not go away holds its replacement up only so long")
+    func aStuckEngineIsNotWaitedForForever() {
+        final class Stuck: @unchecked Sendable {
+            let letGo: DispatchSemaphore
+            init(letGo: DispatchSemaphore) { self.letGo = letGo }
+            deinit { letGo.wait() }
+        }
+        let letGo = DispatchSemaphore(value: 0)
+        defer { letGo.signal() }
+        var stuck: Stuck? = Stuck(letGo: letGo)
+        let retiring = MicRecorder.Retiring(stuck!)
+        stuck = nil
+
+        let began = Date()
+        let gone = retiring.release(waitingUpTo: 0.2)
+        #expect(!gone)
+        #expect(Date().timeIntervalSince(began) < 2)
+
+        // And one that does go away is waited for, so the order holds.
+        final class Plain {}
+        #expect(MicRecorder.Retiring(Plain()).release(waitingUpTo: 5))
+    }
+
     // MARK: - writing after a gap
 
     private func readSamples(_ url: URL) throws -> [Float] {
@@ -254,5 +374,92 @@ struct MicRestartTests {
         let meta = restart.meta(iso: ISO8601DateFormatter())
         #expect(meta["gap_ms"] as? Int == 3_600_000)
         #expect(meta["padded_ms"] as? Int == 600_000)
+    }
+
+    @Test("Mid-session capture rebuilds run off the main thread and deliver back on main")
+    func rebuildRunsOffMainAndCompletesOnMain() async {
+        let runner = MicRecorder.RebuildRunner()
+        let result: (builtOnMain: Bool, completedOnMain: Bool, value: Int) =
+            await withCheckedContinuation { continuation in
+                let builtOnMain = OSAllocatedUnfairLock(initialState: true)
+                runner.run(
+                    build: { _ in
+                        builtOnMain.withLock { $0 = pthread_main_np() != 0 }
+                        return 42
+                    },
+                    discardStale: { _ in },
+                    complete: { outcome, _ in
+                        let value = (try? outcome.get()) ?? -1
+                        continuation.resume(returning: (
+                            builtOnMain.withLock { $0 },
+                            pthread_main_np() != 0,
+                            value
+                        ))
+                    })
+            }
+        #expect(!result.builtOnMain)
+        #expect(result.completedOnMain)
+        #expect(result.value == 42)
+    }
+
+    @Test("Stopping while a rebuild is wedged returns immediately and discards the stale result off main")
+    func invalidatedRebuildIsDiscardedOffMain() async {
+        let runner = MicRecorder.RebuildRunner()
+        let entered = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        let discarded = DispatchSemaphore(value: 0)
+        let state = OSAllocatedUnfairLock(initialState: (completed: false, discardedOnMain: true))
+
+        runner.run(
+            build: { _ in
+                entered.signal()
+                release.wait()
+                return "stale-engine"
+            },
+            discardStale: { _ in
+                state.withLock { $0.discardedOnMain = pthread_main_np() != 0 }
+                discarded.signal()
+            },
+            complete: { _, _ in
+                state.withLock { $0.completed = true }
+            })
+
+        let started: Bool = await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                continuation.resume(returning: entered.wait(timeout: .now() + 5) == .success)
+            }
+        }
+        #expect(started)
+
+        // Simulates stop() on main while build() is wedged in AVAudioEngine.inputNode.
+        let began = Date()
+        runner.invalidate()
+        #expect(Date().timeIntervalSince(began) < 0.5)
+
+        release.signal()
+        let wasDiscarded: Bool = await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                continuation.resume(returning: discarded.wait(timeout: .now() + 5) == .success)
+            }
+        }
+        #expect(wasDiscarded)
+        let snapshot = state.withLock { $0 }
+        #expect(!snapshot.completed)
+        #expect(!snapshot.discardedOnMain)
+    }
+
+    @Test("Rebuild retry delay backs off from 2s and caps at 10s")
+    func rebuildRetryBackoff() {
+        #expect(MicRecorder.retryDelay(forAttempt: 1) == 2)
+        #expect(MicRecorder.retryDelay(forAttempt: 2) == 4)
+        #expect(MicRecorder.retryDelay(forAttempt: 3) == 8)
+        #expect(MicRecorder.retryDelay(forAttempt: 4) == 10)
+        #expect(MicRecorder.retryDelay(forAttempt: 10) == 10)
+    }
+
+    @Test("Missing or unknown audio devices are never considered usable inputs")
+    func unusableInputDevicesAreRejected() {
+        #expect(!AudioDevices.isUsableInput(nil))
+        #expect(!AudioDevices.isUsableInput(AudioObjectID(kAudioObjectUnknown)))
     }
 }

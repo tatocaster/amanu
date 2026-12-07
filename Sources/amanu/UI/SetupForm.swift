@@ -1,4 +1,5 @@
 import AppKit
+import EventKit
 import FluidAudio
 import Foundation
 
@@ -49,8 +50,9 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
             engine: Config.transcriptionEngine(),
             cloudProvider: Config.transcriptionCloudProvider(),
             enabled: Config.transcriptionEnabled(),
-            localModels: Platform.supportsLocalModels,
-            localEngine: Config.transcriptionLocalEngine())
+            localModels: Platform.supportsAnyLocalEngine,
+            localEngine: Config.transcriptionLocalEngine(),
+            appleSilicon: Platform.supportsAppleSiliconModels)
     }
     var write: @MainActor ([String], Any?) -> Void = { Config.update(path: $0, value: $1) }
 
@@ -123,20 +125,35 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
         action: localised("Allow", "Разрешить"),
         grantedNote: localised("allowed", "разрешено"),
         optional: true)
+    private lazy var calendarStore = EKEventStore()
+    private let calendarPicker: NSPopover = {
+        let popover = NSPopover()
+        popover.behavior = .transient
+        return popover
+    }()
+    /// Fired when calendar access is granted from this form, so a running
+    /// `CalendarWatcher` can start matching events without waiting for relaunch.
+    var onCalendarGranted: (() -> Void)?
 
     private let cloudSwitch = NSSwitch()
     private let cloudStatus = NSTextField(labelWithString: "")
     private let providerCards = ChoiceGroup()
     private let cloudKey = NSSecureTextField()
     private let cloudKeyStatus = NSTextField(labelWithString: "")
-    /// Shown only when there is a key to paste: an empty field under a
-    /// working provider is an invitation to overwrite something that works.
+    /// Hidden once a key works. An empty field under a working provider is an
+    /// invitation to overwrite something that works, so it stays closed until
+    /// someone asks to replace that key, or a provider is still waiting for
+    /// its first one.
     private let keyLine = NSStackView()
     /// The provider whose key field is open. Set when a card or the switch is
     /// clicked for a service with no key yet — and while it is set, the
     /// provider actually in force is unchanged, so a curious click cannot cost
     /// the next meeting its transcript.
     private var pendingProvider: String?
+    /// The provider whose saved key someone asked to replace. Unlike
+    /// `pendingProvider`, a key already exists, and accepting the new one
+    /// must not also switch who transcribes the next meeting.
+    private var replacingProvider: String?
     /// The provider in force, read back from the config on every refresh.
     private var provider = "assemblyai"
     private let localSwitch = NSSwitch()
@@ -144,7 +161,10 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
     private var localDownloadButtons: [String: NSButton] = [:]
     private var localDownloadErrors: [String: String] = [:]
 
+    private let languageMode = NSPopUpButton()
     private let language = NSPopUpButton()
+    private let customLanguage = NSTextField()
+    private var customLanguageSelected = false
     private let languageNote = NSTextField(labelWithString: "")
     private let keepAudio = NSSwitch()
     private let liveTranscription = NSSwitch()
@@ -336,7 +356,10 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
         // Detection runs off the main thread: finding `claude` can mean
         // starting the login shell, and a form that freezes while it asks
         // would be a worse first impression than one that fills in.
-        Task { await detectTools() }
+        detectToolsTask?.cancel()
+        detectToolsTask = Task { [weak self] in
+            await self?.detectTools()
+        }
     }
 
     /// Put down what outlives a keystroke. The setup window calls it on the
@@ -347,6 +370,9 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
     /// to stop one partway, and a bar put away is not a download abandoned.
     /// `reload` puts the bar back.
     func stop() {
+        calendarPicker.performClose(nil)
+        detectToolsTask?.cancel()
+        detectToolsTask = nil
         parakeetProgress?.invalidate()
         parakeetProgress = nil
         whisperDownloadTask?.cancel()
@@ -470,27 +496,36 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
             detail: localised(
                 "$0.23 an hour. No limit on meeting length.",
                 "$0,23 за час. Без ограничения на длину встречи."),
-            accessories: [link(
-                localised("Get a key", "Получить ключ"),
-                "https://www.assemblyai.com/dashboard/signup")])
+            accessories: [
+                link(
+                    localised("Get a key", "Получить ключ"),
+                    "https://www.assemblyai.com/dashboard/signup"),
+                changeKeyButton("assemblyai"),
+            ])
         let openai = ChoiceCard(
             id: "openai",
             title: "OpenAI",
             detail: localised(
                 "$0.36 an hour. Same key as summaries.",
                 "$0,36 за час. Тот же ключ, что и для саммари."),
-            accessories: [link(
-                localised("Get a key", "Получить ключ"),
-                "https://platform.openai.com/api-keys")])
+            accessories: [
+                link(
+                    localised("Get a key", "Получить ключ"),
+                    "https://platform.openai.com/api-keys"),
+                changeKeyButton("openai"),
+            ])
         let elevenlabs = ChoiceCard(
             id: "elevenlabs",
             title: "ElevenLabs",
             detail: localised(
                 "Scribe v2. $0.44 an hour for a two-channel call.",
                 "Scribe v2. $0,44 за час разговора с двумя каналами."),
-            accessories: [link(
-                localised("Get a key", "Получить ключ"),
-                "https://elevenlabs.io/app/developers/api-keys")])
+            accessories: [
+                link(
+                    localised("Get a key", "Получить ключ"),
+                    "https://elevenlabs.io/app/developers/api-keys"),
+                changeKeyButton("elevenlabs"),
+            ])
         providerCards.adopt([assembly, openai, elevenlabs])
         providerCards.onChange = { [weak self] id in self?.providerPicked(id) }
 
@@ -530,9 +565,14 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
     /// where nobody was reading. What is stored is still the code.
     private func languageRow() -> NSView {
         let label = NSTextField(labelWithString: localised(
-            "Meetings are mostly in", "Чаще всего встречи на языке"))
+            "Recognition language", "Язык распознавания"))
         label.font = .systemFont(ofSize: 13)
         label.textColor = .secondaryLabelColor
+
+        languageMode.target = self
+        languageMode.action = #selector(languageModeChanged)
+        languageMode.identifier = NSUserInterfaceItemIdentifier("transcription.language_mode")
+        languageMode.setAccessibilityLabel(localised("Language mode", "Режим языка"))
 
         language.target = self
         language.action = #selector(languageChanged)
@@ -540,7 +580,14 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
         language.setAccessibilityLabel(label.stringValue)
         buildLanguageMenu()
 
-        let picker = NSStackView(views: [label, language, NSView()])
+        customLanguage.placeholderString = localised("Language code, e.g. ja", "Код языка, например ja")
+        customLanguage.identifier = NSUserInterfaceItemIdentifier("transcription.language.custom")
+        customLanguage.setAccessibilityLabel(customLanguage.placeholderString)
+        customLanguage.delegate = self
+        customLanguage.translatesAutoresizingMaskIntoConstraints = false
+        customLanguage.widthAnchor.constraint(equalToConstant: 150).isActive = true
+
+        let picker = NSStackView(views: [label, languageMode, language, NSView()])
         picker.orientation = .horizontal
         picker.alignment = .centerY
         picker.spacing = 10
@@ -548,23 +595,23 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
         languageNote.font = SetupLayout.statusFont
         languageNote.textColor = .secondaryLabelColor
         languageNote.lineBreakMode = .byWordWrapping
-        languageNote.maximumNumberOfLines = 2
+        languageNote.maximumNumberOfLines = 0
         languageNote.preferredMaxLayoutWidth = 520
+        languageNote.identifier = NSUserInterfaceItemIdentifier("transcription.language.note")
 
-        let stack = NSStackView(views: [picker, languageNote])
+        let stack = NSStackView(views: [picker, customLanguage, languageNote])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 4
         return stack
     }
 
-    /// Detect first, then the five languages amanu is actually used in, then
-    /// the alphabet. Each item carries its own config value, so the menu can
-    /// be reordered without a table of indices to keep in step with it.
+    /// Named common choices and an explicit code field for other languages
+    /// supported by Whisper/cloud models: no second language control in Advanced.
     private func buildLanguageMenu() {
         let menu = NSMenu()
         let detect = NSMenuItem(
-            title: localised("Detect automatically", "Определять автоматически"),
+            title: localised("Choose a language…", "Выберите язык…"),
             action: nil, keyEquivalent: "")
         menu.addItem(detect)
         menu.addItem(.separator())
@@ -574,11 +621,16 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
             item.representedObject = choice.code
             menu.addItem(item)
         }
+        menu.addItem(.separator())
+        let other = NSMenuItem(title: localised("Other language…", "Другой язык…"), action: nil, keyEquivalent: "")
+        other.representedObject = "other"
+        menu.addItem(other)
         language.menu = menu
     }
 
     private var selectedLanguage: String? {
-        language.selectedItem?.representedObject as? String
+        let code = language.selectedItem?.representedObject as? String
+        return code == "other" ? customLanguage.stringValue : code
     }
 
     private func liveTranscriptionRow() -> NSView {
@@ -822,6 +874,24 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
         SetupLayout.link(title, url, target: self, action: #selector(linkClicked(_:)))
     }
 
+    /// Drawn like a link, without the arrow. The arrow means a website;
+    /// this one opens the key field for a secret that is already saved.
+    private func changeKeyButton(_ provider: String) -> NSButton {
+        let title = localised("Change key", "Сменить ключ")
+        let button = NSButton(title: title, target: self, action: #selector(changeKeyClicked(_:)))
+        button.bezelStyle = .inline
+        button.isBordered = false
+        button.controlSize = .small
+        button.attributedTitle = NSAttributedString(
+            string: title,
+            attributes: [
+                .font: SetupLayout.statusFont,
+                .foregroundColor: NSColor.linkColor,
+            ])
+        button.identifier = NSUserInterfaceItemIdentifier("change-key.\(provider)")
+        return button
+    }
+
     /// What is left when neither icon is on, and nothing at all while either
     /// is. Static and free of AppKit so the sentence can be checked without a
     /// window: it is the only instruction amanu gives for reaching itself,
@@ -864,7 +934,7 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
         launchRow.onAct = { [weak self] in self?.startAtLogin() }
         micRow.onAct = { [weak self] in Task { await self?.askMicrophone() } }
         audioRow.onAct = { [weak self] in Task { await self?.testSystemAudio() } }
-        calendarRow.onAct = { [weak self] in Task { await self?.askCalendar() } }
+        calendarRow.onAct = { [weak self] in self?.calendarAction() }
     }
 
     @objc private func linkClicked(_ sender: NSButton) {
@@ -895,6 +965,7 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
     /// it was, because a switch that says "on" while every transcript fails
     /// with HTTP 401 is a lie the person only finds out about after a meeting.
     @objc private func cloudToggled() {
+        replacingProvider = nil
         if cloudSwitch.state == .on, !Credentials.hasTranscriptionKey(for: provider) {
             pendingProvider = provider
             cloudSwitch.state = .off
@@ -909,7 +980,9 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
     /// Picking a card is how you say "use this one", so a card with a working
     /// key also switches the cloud on. A card without one only opens the key
     /// field: what is in force stays in force until the new key is accepted.
+    /// Either way the click is done with a replacement that was in progress.
     private func providerPicked(_ id: String) {
+        replacingProvider = nil
         guard Credentials.hasTranscriptionKey(for: id) else {
             pendingProvider = id
             refresh()
@@ -964,11 +1037,11 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
     }
 
     private func commitTranscription() {
-        let selectedLocal = localEngineCards.selected
-            ?? transcriptionChoice.localEngine
+        let selectedLocal = Platform.resolvedLocalEngine(
+            localEngineCards.selected ?? transcriptionChoice.localEngine)
         let choice = TranscriptionChoice(
             cloud: cloudSwitch.state == .on,
-            local: localSwitch.state == .on && Platform.supportsLocalModels,
+            local: localSwitch.state == .on && Platform.supportsAnyLocalEngine,
             provider: provider,
             localEngine: selectedLocal)
         for update in choice.updates {
@@ -981,6 +1054,19 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
     /// settings tab. The form does not own a window and must not assume one.
     private func focusKeyField() {
         view.window?.makeFirstResponder(cloudKey)
+    }
+
+    /// Open the shared field for a provider that already has a key. The
+    /// provider in force stays put until a different card is chosen.
+    @objc private func changeKeyClicked(_ sender: NSButton) {
+        let prefix = "change-key."
+        guard let raw = sender.identifier?.rawValue, raw.hasPrefix(prefix) else { return }
+        let id = String(raw.dropFirst(prefix.count))
+        guard Config.cloudEngines.contains(id) else { return }
+        pendingProvider = nil
+        replacingProvider = id
+        refresh()
+        focusKeyField()
     }
 
     @objc private func liveTranscriptionToggled() {
@@ -998,7 +1084,7 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
 
     private func downloadLiveModel() {
         guard !liveDownloading else { return }
-        let prompt = LiveTranscriptionLanguage.prompt(for: Config.transcriptionLanguage())
+        let prompt = LiveTranscriptionLanguage.prompt(for: Config.transcriptionLanguageHint())
         if liveModelStore.isReady(language: prompt) {
             liveStatus.stringValue = localised("downloaded", "скачана")
             refresh()
@@ -1148,9 +1234,20 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
         refresh()
     }
 
+    private func calendarAction() {
+        if calendarAccess == .granted {
+            guard !calendarPicker.isShown else { return }
+            calendarPicker.contentViewController = CalendarPicker(calendars: calendarStore.calendars(for: .event))
+            calendarRow.show(calendarPicker)
+        } else {
+            Task { await askCalendar() }
+        }
+    }
+
     private func askCalendar() async {
-        let state = await SetupPermissions.requestCalendar()
-        calendarGrant = state
+        let state = await SetupPermissions.requestCalendar(using: calendarStore)
+        calendarGrant = state == .granted
+        if calendarGrant { onCalendarGranted?() }
         if state == .denied { SetupPermissions.openSettings(.calendar) }
         refresh()
     }
@@ -1159,7 +1256,13 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
     /// Kept because EventKit will not admit to a grant given in this process
     /// until the next launch, and a row that still says "optional" after the
     /// person has just said yes is the button looking broken all over again.
-    private var calendarGrant: SetupPermissions.State?
+    private var calendarGrant = false
+    private var detectToolsTask: Task<Void, Never>?
+
+    private var calendarAccess: SetupPermissions.State {
+        let state = SetupPermissions.calendar()
+        return state == .notAsked && calendarGrant ? .granted : state
+    }
 
     /// Play a tone and listen for it through a tap of our own.
     ///
@@ -1221,25 +1324,27 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
         parakeetBar.doubleValue = 0
         parakeetBar.isHidden = false
         parakeetStatus.isHidden = false
-        georgianDownloadTask = Task { [self, georgianModelStore] in
+        georgianDownloadTask = Task { [weak self, georgianModelStore] in
+            var downloadError: Error?
             do {
-                _ = try await georgianModelStore.download { update in
-                    Task { @MainActor [self] in
-                        parakeetBar.isHidden = false
+                _ = try await georgianModelStore.download { [weak self] update in
+                    Task { @MainActor in
+                        guard let self else { return }
+                        self.parakeetBar.isHidden = false
                         if let fraction = update.fraction {
-                            parakeetBar.isIndeterminate = false
-                            parakeetBar.doubleValue = fraction
-                            parakeetStatus.stringValue = localised(
+                            self.parakeetBar.isIndeterminate = false
+                            self.parakeetBar.doubleValue = fraction
+                            self.parakeetStatus.stringValue = localised(
                                 "downloading · \(Int(fraction * 100))% of about 135 MB",
                                 "скачивание · \(Int(fraction * 100))% из примерно 135 МБ")
-                            localEngineCards.card("georgian")?.report(parakeetStatus.stringValue)
+                            self.localEngineCards.card("georgian")?.report(self.parakeetStatus.stringValue)
                         } else {
-                            parakeetBar.isIndeterminate = true
-                            parakeetBar.startAnimation(nil)
-                            parakeetStatus.stringValue = localised(
+                            self.parakeetBar.isIndeterminate = true
+                            self.parakeetBar.startAnimation(nil)
+                            self.parakeetStatus.stringValue = localised(
                                 "downloading · about 135 MB",
                                 "скачивание · около 135 МБ")
-                            localEngineCards.card("georgian")?.report(parakeetStatus.stringValue)
+                            self.localEngineCards.card("georgian")?.report(self.parakeetStatus.stringValue)
                         }
                     }
                 }
@@ -1251,14 +1356,18 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
                     .asset: .text(asset),
                     .reason: .text(Analytics.reason(for: error).rawValue),
                 ])
-                localDownloadErrors["georgian"] =
-                    localised("download failed: ", "не удалось скачать: ") + "\(error)"
+                downloadError = error
             }
-            parakeetBar.stopAnimation(nil)
-            parakeetBar.isIndeterminate = false
-            parakeetBar.isHidden = true
-            georgianDownloadTask = nil
-            refresh()
+            guard let self else { return }
+            if let downloadError {
+                self.localDownloadErrors["georgian"] =
+                    localised("download failed: ", "не удалось скачать: ") + "\(downloadError)"
+            }
+            self.parakeetBar.stopAnimation(nil)
+            self.parakeetBar.isIndeterminate = false
+            self.parakeetBar.isHidden = true
+            self.georgianDownloadTask = nil
+            self.refresh()
         }
         refresh()
     }
@@ -1271,10 +1380,12 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
         parakeetBar.doubleValue = 0
         parakeetBar.isHidden = false
         parakeetStatus.isHidden = false
-        whisperDownloadTask = Task { [self, whisperModelStore] in
+        whisperDownloadTask = Task { [weak self, whisperModelStore] in
+            var downloadError: Error?
             do {
-                _ = try await whisperModelStore.download { update in
-                    Task { @MainActor [self] in
+                _ = try await whisperModelStore.download { [weak self] update in
+                    Task { @MainActor in
+                        guard let self else { return }
                         self.parakeetBar.isHidden = false
                         if let fraction = update.fraction {
                             self.parakeetBar.isIndeterminate = false
@@ -1306,8 +1417,12 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
                     .asset: .text("whisper-large-v3-turbo-q5_0"),
                     .reason: .text(Analytics.reason(for: error).rawValue),
                 ])
+                downloadError = error
+            }
+            guard let self else { return }
+            if let downloadError {
                 self.localDownloadErrors["whisper"] =
-                    localised("download failed: ", "не удалось скачать: ") + "\(error)"
+                    localised("download failed: ", "не удалось скачать: ") + "\(downloadError)"
             }
             self.parakeetBar.stopAnimation(nil)
             self.parakeetBar.isIndeterminate = false
@@ -1390,18 +1505,41 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
 
     func controlTextDidEndEditing(_ notification: Notification) {
         guard let field = notification.object as? NSTextField else { return }
+        if field === customLanguage {
+            // A hidden field losing focus during a refresh is not a new
+            // language decision and must not turn Auto back into Fixed.
+            if customLanguage.isEnabled, !customLanguage.isHidden {
+                Config.setTranscriptionLanguage(mode: "fixed", language: selectedLanguage)
+                refresh()
+            }
+            return
+        }
         if field === cloudKey { Task { await saveCloudKey() } }
         if field === summaryKey { Task { await saveSummaryKey() } }
-        let summaryPaths: [(NSTextField, String)] = [
-            (summaryOpenAIBaseURL, "openai_base_url"),
-            (summaryOpenAIModel, "openai_model"),
-            (summaryOllamaBaseURL, "ollama_base_url"),
-            (summaryOllamaModel, "ollama_model"),
+        let summaryPaths: [(NSTextField, Config.Key)] = [
+            (summaryOpenAIBaseURL, .summaryOpenAIBaseURL),
+            (summaryOpenAIModel, .summaryOpenAIModel),
+            (summaryOllamaBaseURL, .summaryOllamaBaseURL),
+            (summaryOllamaModel, .summaryOllamaModel),
         ]
         if let key = summaryPaths.first(where: { $0.0 === field })?.1 {
             let value = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            Config.update(path: ["summary", key], value: value.isEmpty ? nil : value)
+            // Do not freeze untouched defaults into `config.json` on focus loss:
+            // writing default Ollama settings would mark Ollama as explicitly
+            // configured and defeat `LLMBackend.isUnchosenFallback`.
+            let defaultValue = SettingsSchema.sections
+                .flatMap(\.entries)
+                .first { $0.path == key.path }?
+                .defaultValue as? String
+            let toStore: String? = (value.isEmpty || value == defaultValue) ? nil : value
+            Config.update(path: key.path, value: toStore)
             refresh()
+            if key == .summaryOllamaBaseURL || key == .summaryOllamaModel {
+                detectToolsTask?.cancel()
+                detectToolsTask = Task { [weak self] in
+                    await self?.detectTools()
+                }
+            }
         }
     }
 
@@ -1425,6 +1563,7 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
     ) -> Bool {
         guard selector == #selector(NSResponder.insertNewline(_:)),
               control === cloudKey || control === summaryKey
+                || control === customLanguage
                 || control === summaryOpenAIBaseURL || control === summaryOpenAIModel
                 || control === summaryOllamaBaseURL || control === summaryOllamaModel
         else { return false }
@@ -1433,25 +1572,99 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
     }
 
     @objc private func languageChanged() {
-        Config.update(path: ["transcription", "language"], value: selectedLanguage)
+        customLanguageSelected = language.selectedItem?.representedObject as? String == "other"
+        Config.setTranscriptionLanguage(mode: "fixed", language: selectedLanguage)
         refresh()
     }
 
-    /// What the choice above actually promises, in the one place somebody is
-    /// looking at it. Picking English says nothing worth saying — it is the
-    /// language the second slot would have added anyway.
-    private static func note(forLanguage code: String?) -> String {
-        guard let code else {
-            return localised(
-                "Both engines work it out from the audio. Naming a language "
-                    + "keeps a short or noisy meeting from being taken for another one.",
-                "Оба движка определяют язык по звуку. Названный язык не даст принять "
-                    + "короткую или шумную встречу за другую.")
+    @objc private func languageModeChanged() {
+        guard let mode = languageMode.selectedItem?.representedObject as? String,
+              mode != "legacy"
+        else { return }
+        Config.setTranscriptionLanguage(mode: mode, language: selectedLanguage)
+        refresh()
+    }
+
+    private func refreshLanguage() {
+        let policy = Config.transcriptionLanguagePolicy()
+        let oldPin = Config.text(.legacyWhisperLanguage, in: Config.raw())?
+            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let hasOldPin =
+            Config.transcriptionLanguageMode() == nil
+            && oldPin != nil && oldPin != "auto" && oldPin != ""
+        let legacyChoice = policy.isLegacy || (hasOldPin && policy.fixedLanguage == nil)
+        let menu = NSMenu()
+        if legacyChoice {
+            let item = NSMenuItem(title: localised("Previous policy", "Прежний режим"), action: nil, keyEquivalent: "")
+            item.representedObject = "legacy"
+            menu.addItem(item)
         }
-        guard code != "en" else { return "" }
-        return localised(
-            "English meetings are recognised too — nothing to switch.",
-            "Встречи на английском тоже распознаются — переключать ничего не надо.")
+        for (value, title) in [
+            ("auto", localised("Automatic", "Автоматически")),
+            ("fixed", localised("Fixed", "Фиксированный")),
+        ] {
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.representedObject = value
+            menu.addItem(item)
+        }
+        languageMode.menu = menu
+        let mode =
+            Config.transcriptionLanguageMode()
+            ?? (legacyChoice ? "legacy" : (policy.fixedLanguage == nil ? "auto" : "fixed"))
+        languageMode.select(menu.items.first { $0.representedObject as? String == mode } ?? menu.items.first)
+
+        let code =
+            policy.fixedLanguage
+            ?? Config.transcriptionLanguage()?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let item = language.menu?.items.first { $0.representedObject as? String == code }
+        if code != nil, item != nil { customLanguageSelected = false }
+        let other = (code != nil && item == nil) || customLanguageSelected
+        language.select(other ? language.menu?.items.last : (item ?? language.menu?.items.first))
+        customLanguage.stringValue = other ? (code ?? "") : ""
+        language.isEnabled = mode != "auto"
+        language.isHidden = mode == "auto"
+        customLanguage.isEnabled = language.isEnabled
+        customLanguage.isHidden = !other || mode == "auto"
+
+        let engine = Config.transcriptionEngine()
+        let local =
+            engine == "auto"
+            ? Platform.resolvedLocalEngine(Config.transcriptionLocalEngine())
+            : (Config.localEngines.contains(engine) ? Platform.resolvedLocalEngine(engine) : engine)
+        let unsupported = policy.unsupportedReason(engine: local, model: Config.transcriptionModel())
+        var note =
+            legacyChoice && !policy.isLegacy
+            ? localised(
+                "Keeping the previous per-engine language behavior.",
+                "Сохранено прежнее поведение выбора языка для движков.")
+            : policy.explanation
+        if hasOldPin {
+            note += localised(
+                " Legacy Whisper language: \(oldPin ?? ""). Choosing a common mode replaces this setting.",
+                " Сохранён старый язык Whisper: \(oldPin ?? ""). Выбор общего режима заменит эту настройку.")
+        }
+        if let unsupported {
+            note +=
+                engine == "auto" && Platform.supportsAnyLocalEngine
+                ? localised(" Local fallback (\(local)): ", " Резервный локальный движок (\(local)): ") + unsupported
+                : " " + unsupported
+        } else if local == "georgian" {
+            note +=
+                engine == "auto"
+                ? localised(
+                    " The local fallback recognises Georgian only.",
+                    " Резервный локальный движок распознаёт только грузинский.")
+                : localised(" This model recognises Georgian only.", " Эта модель распознаёт только грузинский.")
+        } else if local == "parakeet", Config.transcriptionModel() == "v2" {
+            note +=
+                engine == "auto"
+                ? localised(
+                    " The local fallback recognises English only.",
+                    " Резервный локальный движок распознаёт только английский.")
+                : localised(" This model recognises English only.", " Эта модель распознаёт только английский.")
+        }
+        languageNote.stringValue = note
+        languageNote.textColor = unsupported == nil ? .secondaryLabelColor : .systemOrange
     }
 
     /// What a key field says while the provider is being asked.
@@ -1471,7 +1684,9 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
     /// only sign was every later meeting failing to transcribe with HTTP 401.
     /// A key that isn't accepted never reaches the file.
     func saveCloudKey() async {
-        let target = pendingProvider ?? provider
+        let replacementOnly = TranscriptionChoice.keyReplacementOnly(
+            replacing: replacingProvider, pending: pendingProvider)
+        let target = pendingProvider ?? replacingProvider ?? provider
         let key = cloudKey.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return }
         let slot = Credentials.transcriptionSlot(for: target, in: Config.raw())
@@ -1504,8 +1719,14 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
         }
         cloudKey.stringValue = ""
         cloudKeyStatus.stringValue = verdict.sentence(keepingSaved: true)
-        // A key that works is the answer to the question the switch asked, so
-        // it turns the cloud on rather than making the person click twice.
+        replacingProvider = nil
+        // A first key is the answer to the question the switch asked, so it
+        // turns the cloud on rather than making the person click twice. A
+        // replacement only rewrites the secret the card already had.
+        if replacementOnly {
+            refresh()
+            return
+        }
         provider = target
         pendingProvider = nil
         cloudSwitch.state = .on
@@ -1524,10 +1745,20 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
             summaryKeyStatus.stringValue = Credentials.notOursToWrite(slot)
             return
         }
+        let service: Credentials.Check.Service
+        if backend == "anthropic-api" {
+            service = .anthropic
+        } else {
+            let baseURL = Config.summary(in: config).openAIBaseURL
+            do {
+                _ = try OpenAICompatible.url(baseURL: baseURL, path: "models")
+            } catch {
+                summaryKeyStatus.stringValue = "\(error)"
+                return
+            }
+            service = .openAI(baseURL: baseURL)
+        }
         summaryKeyStatus.stringValue = Self.checkingKey
-        let service: Credentials.Check.Service = backend == "anthropic-api"
-            ? .anthropic
-            : .openAI(baseURL: Config.summary(in: config).openAIBaseURL)
         let verdict = await checkKey(Credentials.Check(service: service, key: key))
         guard verdict == .works else {
             summaryKeyStatus.stringValue = verdict.sentence(
@@ -1617,8 +1848,9 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
     /// all is not missing it, so the question is answered yes there and the
     /// window stops asking.
     private var localModelIsDownloaded: Bool {
-        guard Platform.supportsLocalModels else { return true }
-        switch transcriptionChoice.localEngine {
+        let engine = transcriptionChoice.localEngine
+        guard Platform.supportsLocalEngine(engine) else { return true }
+        switch engine {
         case "whisper": return whisperModelStore.bytesOnDisk > 0
         case "georgian": return georgianModelStore.bytesOnDisk > 0
         default: return parakeetIsHere()
@@ -1684,7 +1916,11 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
                     "Зарегистрировать себя может только Amanu.app, а это голая сборка."))
         }
         micRow.update(SetupPermissions.microphone())
-        calendarRow.update(calendarGrant ?? SetupPermissions.calendar())
+        let calendarState = calendarAccess
+        calendarRow.update(
+            calendarState,
+            action: calendarState == .granted
+                ? localised("Choose Calendars…", "Выбрать календари…") : nil)
 
         if toneRefused, isRecording?() != true { toneRefused = false }
         switch systemAudio {
@@ -1711,19 +1947,11 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
 
         let config = Config.raw()
         refreshTranscription()
-        // A code the menu doesn't offer — hand-edited, or a leftover "ru-RU"
-        // — selects Detect automatically, which is what the engines will
-        // actually do with it. Shown as it will behave rather than as it is
-        // written, and left in the file for its owner to change.
-        let stored = Config.transcriptionLanguage()
-        let item = language.menu?.items.first { $0.representedObject as? String == stored }
-        language.select(item ?? language.menu?.items.first)
-        languageNote.stringValue = Self.note(forLanguage: item?.representedObject as? String)
-        languageNote.isHidden = languageNote.stringValue.isEmpty
+        refreshLanguage()
         keepAudio.state = Config.keepAudio() ? .on : .off
 
         liveTranscription.state = Config.liveTranscriptionEnabled() ? .on : .off
-        let livePrompt = LiveTranscriptionLanguage.prompt(for: Config.transcriptionLanguage())
+        let livePrompt = LiveTranscriptionLanguage.prompt(for: Config.transcriptionLanguageHint())
         if liveModelStore.isReady(language: livePrompt) {
             liveStatus.stringValue = Self.downloaded(modelStorage.liveModel())
             liveStatus.textColor = .systemGreen
@@ -1731,8 +1959,10 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
             liveStatus.stringValue = localised(
                 "about 600 MB — downloads when switched on",
                 "около 600 МБ — скачается при включении")
+            liveStatus.textColor = .secondaryLabelColor
         } else if !Config.liveTranscriptionEnabled() {
             liveStatus.stringValue = localised("optional", "по желанию")
+            liveStatus.textColor = .secondaryLabelColor
         }
 
         recordingsPath.stringValue = Home.current.abbreviating(
@@ -1778,6 +2008,9 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
         pendingProvider = TranscriptionChoice.stillPending(pendingProvider) {
             Credentials.hasTranscriptionKey(for: $0)
         }
+        if let replacing = replacingProvider, !Credentials.hasTranscriptionKey(for: replacing) {
+            replacingProvider = nil
+        }
 
         cloudSwitch.state = choice.cloud ? .on : .off
         // The card under the key field is the one being answered, so a
@@ -1792,13 +2025,17 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
                     : localised("no key yet", "ключа ещё нет"),
                 good: known)
             card.showLink(!known)
+            card.showChangeKey(known)
         }
-        cloudKey.placeholderString = (pendingProvider ?? provider) == "openai"
+        cloudKey.placeholderString = (pendingProvider ?? replacingProvider ?? provider) == "openai"
             ? "sk-…" : localised("paste key", "вставьте ключ")
         // Written on every pass rather than only into an empty label: a line
         // left over from the last question describes the wrong one.
         if let prompt = TranscriptionChoice.keyPrompt(
-            pending: pendingProvider, inForce: provider, cloudOn: choice.cloud) {
+            pending: pendingProvider,
+            replacing: replacingProvider,
+            inForce: provider,
+            cloudOn: choice.cloud) {
             cloudKeyStatus.stringValue = prompt
         } else if cloudKeyStatus.stringValue == Self.checkingKey {
             cloudKeyStatus.stringValue = ""
@@ -1808,15 +2045,19 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
         cloudStatus.stringValue = TranscriptionChoice.rowNeedsKey(
             pending: pendingProvider, cloudOn: choice.cloud)
             ? localised("needs a key", "нужен ключ") : ""
-        keyLine.isHidden = pendingProvider == nil && Credentials.hasTranscriptionKey(for: provider)
+        keyLine.isHidden = !TranscriptionChoice.showsKeyField(
+            pending: pendingProvider,
+            replacing: replacingProvider,
+            inForceHasKey: Credentials.hasTranscriptionKey(for: provider))
 
-        localSwitch.isEnabled = Platform.supportsLocalModels
+        localSwitch.isEnabled = Platform.supportsAnyLocalEngine
         localSwitch.state = choice.local ? .on : .off
         localEngineCards.select(choice.localEngine)
         for card in localEngineCards.cards {
-            card.isEnabled = Platform.supportsLocalModels
+            let supported = Platform.supportsLocalEngine(card.id)
+            card.isEnabled = supported
             let button = localDownloadButtons[card.id]
-            guard Platform.supportsLocalModels else {
+            guard supported else {
                 card.report(localised("needs Apple Silicon", "нужен Apple Silicon"))
                 button?.isHidden = true
                 continue
@@ -1915,7 +2156,7 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
     /// reads cost a round trip each, and `ThisTurn` is what keeps a redraw
     /// from paying for them more than once.
     var progress: SetupProgress {
-        let prompt = LiveTranscriptionLanguage.prompt(for: Config.transcriptionLanguage())
+        let prompt = LiveTranscriptionLanguage.prompt(for: Config.transcriptionLanguageHint())
         let live = Config.liveTranscriptionEnabled()
         return SetupProgress(SetupProgress.Machine(
             loginItem: LoginItem.status(),

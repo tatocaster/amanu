@@ -155,12 +155,164 @@ extension MicRecorder {
         throw lastError ?? RecorderError.engineStartFailed(CocoaError(.featureUnsupported))
     }
 
+    /// Watch for `AVAudioEngineConfigurationChange` without making whoever
+    /// posts it wait for the main thread.
+    ///
+    /// The engine posts it synchronously from its own serial queue, in the
+    /// middle of reconfiguring itself. An observer registered on the main
+    /// operation queue turns that post into a wait for the main thread — and
+    /// the main thread, rebuilding capture for the same route change, is by
+    /// then waiting for the engine's queue: `stop()`, `removeTap(onBus:)` and
+    /// the engine's `dealloc` all run on it synchronously. Neither side ever
+    /// lets go. On 10 November 2026 AirPods coming off mid-meeting left amanu
+    /// in exactly that state, twice: the microphone track ended where the
+    /// headphones did, the app answered neither `amanu record stop` nor Quit,
+    /// and `coreaudiod` spun until it was killed.
+    ///
+    /// So the observer runs on the poster's thread, does nothing there but
+    /// note which engine posted, and hands the rest to the main queue without
+    /// waiting for it. The engine is carried as an identity and not as a
+    /// reference: a reference would keep a replaced engine alive until the
+    /// main thread got to it, and then release it there.
+    static func observeConfigurationChanges(
+        in center: NotificationCenter = .default,
+        deliver: @escaping @Sendable (_ poster: ObjectIdentifier?) -> Void
+    ) -> NSObjectProtocol {
+        center.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: nil, queue: nil
+        ) { note in
+            let poster = note.object.map { ObjectIdentifier($0 as AnyObject) }
+            DispatchQueue.main.async { deliver(poster) }
+        }
+    }
+
+    /// The last reference to an engine that capture has finished with, so
+    /// that it can be dropped somewhere other than the thread that replaced
+    /// it.
+    ///
+    /// `-[AVAudioEngine dealloc]` waits for the engine's own queue, and the
+    /// thread that replaces an engine is the main thread. Dropping the
+    /// reference there ties the whole app to whatever that queue is doing
+    /// with a device that has just gone away — which, the one time it was
+    /// waiting for the main thread itself, was for ever.
+    ///
+    /// The caller still waits, because order matters: the old engine's voice
+    /// unit should have given its devices back before the new one asks for
+    /// them. But it waits only so long, and after that the old engine goes
+    /// away by itself whenever its queue lets it.
+    final class Retiring: @unchecked Sendable {
+        /// Concurrent, so that one engine that never finishes going away does
+        /// not stand in front of the next.
+        static let queue = DispatchQueue(
+            label: "me.samat.amanu.mic-retire", qos: .userInitiated, attributes: .concurrent)
+
+        /// Tearing an engine down takes milliseconds. Two seconds is far
+        /// outside that and still short of a track anyone would call stalled.
+        static let patience: TimeInterval = 2
+
+        private var object: AnyObject?
+
+        init(_ object: AnyObject) { self.object = object }
+
+        /// Drop the reference on `queue`, and return once it is gone or
+        /// `limit` has passed, whichever is first. False means it had not
+        /// gone yet. The caller must hold no other reference.
+        @discardableResult
+        func release(
+            on queue: DispatchQueue = Retiring.queue,
+            waitingUpTo limit: TimeInterval = Retiring.patience
+        ) -> Bool {
+            let gone = DispatchSemaphore(value: 0)
+            queue.async {
+                self.object = nil
+                gone.signal()
+            }
+            return gone.wait(timeout: .now() + limit) == .success
+        }
+    }
+
     /// The longest dead span written into the track as silence. A route
     /// change is seconds; anything near this is a machine that stopped
     /// delivering audio for reasons of its own, and writing it all out is
     /// hundreds of megabytes for one alignment. What is left over is in
     /// meta.json, as `gap_ms` beside a smaller `padded_ms`.
     static let longestPad: TimeInterval = 10 * 60
+
+    /// Backoff between failed mid-session capture rebuilds (2s, 4s, 8s, capped
+    /// at 10s) so a transitional Bluetooth route settles without hammering HAL.
+    static func retryDelay(forAttempt attempt: Int) -> TimeInterval {
+        let exponent = Double(max(0, min(attempt - 1, 4)))
+        return min(2.0 * pow(2.0, exponent), 10.0)
+    }
+
+    /// Runs mid-session `AVAudioEngine` rebuilds off the main thread with a
+    /// generation token so `stop()` never waits on a wedged HAL call.
+    ///
+    /// A concurrent queue is used on purpose: if Apple's `-[AVAudioEngine
+    /// inputNode]` wedges inside `AVAudioIOUnit_OSX::_GetHWFormat` on a
+    /// transitional aggregate, a later recording session must not queue behind
+    /// the stuck thread, and when that call eventually unblocks, its stale
+    /// engine is discarded off the main thread.
+    final class RebuildRunner: @unchecked Sendable {
+        private let queue: DispatchQueue
+        private let generation = OSAllocatedUnfairLock(initialState: UInt64(0))
+
+        init(queue: DispatchQueue = DispatchQueue(
+            label: "me.samat.amanu.mic-rebuild", qos: .userInitiated, attributes: .concurrent
+        )) {
+            self.queue = queue
+        }
+
+        /// Advance the generation so any in-flight rebuild is treated as stale.
+        /// Never blocks on running work.
+        @discardableResult
+        func invalidate() -> UInt64 {
+            generation.withLock { value in
+                value &+= 1
+                return value
+            }
+        }
+
+        func isCurrent(_ token: UInt64) -> Bool {
+            generation.withLock { $0 == token }
+        }
+
+        @discardableResult
+        func run<Result: Sendable>(
+            build: @escaping @Sendable (_ isCurrent: @escaping @Sendable () -> Bool) throws -> Result,
+            discardStale: @escaping @Sendable (Result) -> Void,
+            complete: @escaping @Sendable (Swift.Result<Result, Error>, UInt64) -> Void
+        ) -> UInt64 {
+            let token = invalidate()
+            let checkCurrent: @Sendable () -> Bool = { [weak self] in
+                self?.isCurrent(token) ?? false
+            }
+            queue.async { [weak self] in
+                guard checkCurrent() else { return }
+                do {
+                    let built = try build(checkCurrent)
+                    guard checkCurrent() else {
+                        discardStale(built)
+                        return
+                    }
+                    DispatchQueue.main.async {
+                        guard let self, self.isCurrent(token) else {
+                            self?.queue.async { discardStale(built) }
+                            return
+                        }
+                        complete(.success(built), token)
+                    }
+                } catch {
+                    guard checkCurrent() else { return }
+                    DispatchQueue.main.async {
+                        guard let self, self.isCurrent(token) else { return }
+                        complete(.failure(error), token)
+                    }
+                }
+            }
+            return token
+        }
+    }
 }
 
 /// Writes one track's buffers to its file, in order, without making the

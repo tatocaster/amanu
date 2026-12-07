@@ -55,18 +55,20 @@ struct TranscriptionChoice: Equatable {
         cloudProvider: String,
         enabled: Bool,
         localModels: Bool,
-        localEngine: String = "parakeet"
+        localEngine: String = "parakeet",
+        appleSilicon: Bool = Platform.supportsAppleSiliconModels
     ) -> TranscriptionChoice {
         let named = Config.cloudEngines.contains(engine)
         let namedLocal = Config.localEngines.contains(engine)
         let provider = named ? engine : cloudProvider
-        let selectedLocal = namedLocal ? engine
+        let rawLocal = namedLocal ? engine
             : (Config.localEngines.contains(localEngine) ? localEngine : "parakeet")
+        let selectedLocal = Platform.resolvedLocalEngine(rawLocal, appleSilicon: appleSilicon)
         guard enabled else {
             return TranscriptionChoice(
                 cloud: false, local: false, provider: provider, localEngine: selectedLocal)
         }
-        // Anything that isn't a provider name or "parakeet" is auto — the
+        // Anything that isn't a provider name or a local engine is auto — the
         // default, and what an unreadable value falls back to elsewhere too.
         let auto = !named && !namedLocal
         return TranscriptionChoice(
@@ -110,10 +112,36 @@ struct TranscriptionChoice: Equatable {
         return pending
     }
 
+    /// The paste field stays hidden once the provider in force already has a
+    /// key. It comes back for a provider that is still waiting for its first
+    /// key, or when someone asked to replace a saved one.
+    static func showsKeyField(pending: String?, replacing: String?, inForceHasKey: Bool) -> Bool {
+        if pending != nil || replacing != nil { return true }
+        return !inForceHasKey
+    }
+
+    /// Replacing a secret is not the same as choosing a provider. A first key
+    /// is what turns the cloud on; a replacement only rewrites the file.
+    static func keyReplacementOnly(replacing: String?, pending: String?) -> Bool {
+        replacing != nil && pending == nil
+    }
+
     /// What the line beside the key field says, or nil when nothing is being
     /// asked for. The sentence depends on what the key would *do*: start the
-    /// cloud, or move it from the provider already running.
-    static func keyPrompt(pending: String?, inForce: String, cloudOn: Bool) -> String? {
+    /// cloud, move it from the provider already running, or replace a secret
+    /// that already works. A first key wins over a leftover replacement, and
+    /// the replacement names its provider because the cards share one field.
+    static func keyPrompt(
+        pending: String?,
+        replacing: String? = nil,
+        inForce: String,
+        cloudOn: Bool
+    ) -> String? {
+        if pending == nil, let replacing {
+            return localised(
+                "paste a new \(displayName(replacing)) key to replace the saved one",
+                "вставьте новый ключ \(displayName(replacing)), чтобы заменить сохранённый")
+        }
         guard let pending else { return nil }
         if pending == inForce || !cloudOn {
             return localised("paste a key to switch this on", "вставьте ключ, чтобы включить")

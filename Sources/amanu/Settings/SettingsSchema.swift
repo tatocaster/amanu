@@ -57,9 +57,8 @@ enum SettingsSchema {
         /// It is `askedInSetup`, not `hidden`: the entry stays in the list,
         /// so `knownKeys` still knows it, the README still has to document
         /// it, and the config file still reads as a record of decisions.
-        /// Partial coverage does not count — the meeting language menu
-        /// offers parakeet's 25 languages and the cloud engines understand
-        /// more, so that one is still asked here.
+        /// Partial coverage does not count: a control must expose every
+        /// value before its Advanced counterpart can be omitted.
         let askedInSetup: Bool
 
         init(
@@ -108,6 +107,39 @@ enum SettingsSchema {
         let entries: [Entry]
     }
 
+    /// The shared language decision is independent of local-model support.
+    private static var languageEntries: [Entry] {
+        [
+            Entry(
+                ["transcription", "language_mode"],
+                localised("Recognition language mode", "Режим языка распознавания"),
+                localised(
+                    "Auto detects the language; fixed uses the language selected below.",
+                    "Автоматический режим определяет язык по аудио; фиксированный использует выбранный ниже язык."),
+                .choice(["auto", "fixed"]),
+                describedAs: localised(
+                    "automatic for new configurations; existing policies are preserved",
+                    "автоматически для новых настроек; прежние настройки сохраняются"),
+                askedInSetup: true),
+            Entry(
+                ["transcription", "language"],
+                localised("Recognition language", "Язык распознавания"),
+                localised(
+                    "Two-letter language code used only in fixed mode; ignored in auto mode.",
+                    "Двухбуквенный код языка: используется только в фиксированном режиме и не влияет на автоматический."
+                ),
+                .text,
+                describedAs: localised("choose a language for fixed mode", "выберите язык для фиксированного режима"),
+                askedInSetup: true),
+            Entry(["transcription", "whisper", "vad"],
+                  localised("Whisper: detect speech before decoding", "Whisper: определять речь перед распознаванием"),
+                  localised(
+                      "Downloads a verified 0.9 MB Silero model once. Can reduce silence hallucinations, but may miss very quiet speech. Does not alter saved audio.",
+                      "Один раз скачивает проверенную модель Silero, 0,9 МБ. Может уменьшить выдуманный текст на тишине, но пропустить очень тихую речь. Не меняет сохранённое аудио."),
+                  .toggle, default: false),
+        ]
+    }
+
     /// The settings that only exist where a local model can run. On Intel the
     /// window would otherwise show a live-transcript switch that does nothing
     /// and a choice of engines with only one real option in it — settings that
@@ -121,9 +153,10 @@ enum SettingsSchema {
             return [
                 Entry(["transcription", "engine"], localised("Engine", "Движок"),
                       localised(
-                          "A cloud engine is the only one on an Intel Mac; parakeet needs Apple Silicon.",
-                          "На маке с Intel есть только облачный движок: parakeet нужен Apple Silicon."),
-                      .choice(["auto", "assemblyai", "openai", "elevenlabs"]), default: "auto", askedInSetup: true),
+                          "auto: the cloud engine when there's a key and the network answers, local Whisper or georgian otherwise; parakeet needs Apple Silicon.",
+                          "auto — облачный движок, когда есть ключ и отвечает сеть, иначе локальные Whisper или georgian; parakeet нужен Apple Silicon."),
+                      .choice(["auto", "assemblyai", "openai", "elevenlabs", "whisper", "georgian"]),
+                      default: "auto", askedInSetup: true),
                 Entry(["transcription", "cloud"], localised("Cloud engine", "Облачный движок"),
                       localised(
                           "Which service auto uploads to when a key is available.",
@@ -132,21 +165,12 @@ enum SettingsSchema {
                 Entry(["transcription", "local_engine"],
                       localised("Local engine", "Локальный движок"),
                       localised(
-                          "Used when this universal app runs on Apple Silicon. "
+                          "Which private model auto uses when the cloud is unavailable. Whisper and georgian run on Intel CPUs; "
                               + "georgian transcribes Georgian only.",
-                          "Используется, когда универсальная сборка работает на Apple Silicon. "
+                          "Какую локальную модель auto использует, когда облако недоступно. Whisper и georgian работают на Intel; "
                               + "georgian расшифровывает только грузинский."),
-                      .choice(["parakeet", "whisper", "georgian"]),
-                      default: "parakeet", askedInSetup: true),
-                Entry(["transcription", "language"], localised("Meeting language", "Язык встреч"),
-                      localised(
-                          "Two-letter code for what meetings are mostly in. English is expected "
-                              + "alongside it; the engine still decides which it heard.",
-                          "Двухбуквенный код языка, на котором в основном идут встречи. Вместе с ним "
-                              + "ожидается английский, а какой язык прозвучал, решает сам движок."),
-                      .text,
-                      describedAs: localised(
-                          "detected from any language", "определяется, язык любой")),
+                      .choice(["whisper", "georgian"]),
+                      default: "whisper", askedInSetup: true),
             ]
         }
         return [
@@ -154,7 +178,7 @@ enum SettingsSchema {
                   localised("Show a live transcript", "Показывать расшифровку по ходу встречи"),
                   localised(
                       "Uses an additional local NVIDIA model while a meeting is being recorded.",
-                      "Пока идёт запись, работает ещё одна местная модель NVIDIA."),
+                      "Пока идёт запись, работает ещё одна локальная модель NVIDIA."),
                   .toggle, default: false, askedInSetup: true),
             Entry(["transcription", "engine"], localised("Engine", "Движок"),
                   localised(
@@ -175,20 +199,20 @@ enum SettingsSchema {
                           + "georgian расшифровывает только грузинский."),
                   .choice(["parakeet", "whisper", "georgian"]),
                   default: "parakeet", askedInSetup: true),
-            Entry(["transcription", "language"], localised("Meeting language", "Язык встреч"),
-                  localised(
-                      "Two-letter code for what meetings are mostly in. English is expected "
-                          + "alongside it; both engines still decide which they heard.",
-                      "Двухбуквенный код языка, на котором в основном идут встречи. Вместе с ним "
-                          + "ожидается английский, а какой язык прозвучал, решают сами движки."),
-                  .text,
-                  describedAs: localised(
-                      "detected from any language", "определяется, язык любой")),
             Entry(["transcription", "model"], localised("Parakeet model", "Модель parakeet"),
                   localised(
                       "v3 covers 25 European languages; v2 is English-only.",
                       "v3 знает 25 европейских языков, v2 — только английский."),
                   .choice(["v3", "v2"]), default: "v3"),
+            Entry(["transcription", "local_diarization"],
+                  localised("Tell apart the far side's speakers",
+                            "Различать говорящих на той стороне"),
+                  localised(
+                      "A second local model over the system track labels several people on the "
+                          + "other end as \"them A\", \"them B\". Off keeps one \"them\".",
+                      "Ещё одна локальная модель по дорожке системы помечает нескольких собеседников "
+                          + "как «them A», «them B». Выключено — остаётся одно «them»."),
+                  .toggle, default: false),
         ]
     }
 
@@ -196,7 +220,7 @@ enum SettingsSchema {
     // defaults for display, which a global constant can't be under strict
     // concurrency checking, and building the list is free.
     static var sections: [Section] { [
-        Section(title: localised("Recording by itself", "Запись сама по себе"), entries: [
+        Section(title: localised("Recording by itself", "Автоматическая запись"), entries: [
             Entry(["auto_record", "enabled"],
                   localised("Record meetings automatically", "Записывать встречи автоматически"),
                   localised(
@@ -317,7 +341,7 @@ enum SettingsSchema {
                       "Off means record only; the on_stop hook still fires.",
                       "Выключено — только запись; хук on_stop всё равно срабатывает."),
                   .toggle, default: true, askedInSetup: true),
-        ] + localModelEntries + [
+        ] + localModelEntries + languageEntries + [
             Entry(["transcript_echo_filter"],
                   localised("Drop echoed speech", "Убирать отражённую речь"),
                   localised(
@@ -399,7 +423,7 @@ enum SettingsSchema {
                             "Использовать URL сервера и его собственный ключ."),
                   .toggle, default: false, askedInSetup: true),
             Entry(["summary", "ollama_model"],
-                  localised("Local model", "Местная модель"),
+                  localised("Local model", "Локальная модель"),
                   localised("The fully-offline fallback.", "Запасной вариант, целиком без сети."),
                   .text, default: "qwen3:8b"),
             Entry(["summary", "ollama_base_url"],
@@ -453,6 +477,13 @@ enum SettingsSchema {
                       "Называет встречу по событию и запоминает участников. Это не то же самое, что "
                           + "начинать запись по событию."),
                   .toggle, default: true, needsRestart: true),
+            Entry(Config.Key.excludedCalendarIDs.path,
+                  localised("Excluded calendars", "Исключённые календари"),
+                  localised(
+                      "Calendars skipped when matching meetings or starting recordings from events.",
+                      "Календари, события которых пропускаются при подборе встреч и запуске записи."),
+                  .list, describedAs: localised("Use all calendars", "Использовать все календари"),
+                  askedInSetup: true),
             Entry(["speaker_names", "enabled"],
                   localised("Put names to speakers", "Подставлять имена говорящих"),
                   localised(
@@ -686,12 +717,14 @@ enum SettingsSchema {
         case (.text(let raw), .number):
             let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             if text.isEmpty { return .clear }
-            guard let number = Int(text) else { return .invalid }
+            guard let number = Int(text), number > 0 else { return .invalid }
             return entry.defaultValue as? Int == number ? .clear : .set(number)
 
         case (.text(let raw), .text), (.text(let raw), .multilineText):
             let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            if text.isEmpty || entry.defaultValue as? String == text { return .clear }
+            if text.isEmpty || (entry.hasValueDefault && entry.defaultValue as? String == text) {
+                return .clear
+            }
             return .set(text)
 
         case (.text(let raw), .list):
@@ -707,13 +740,15 @@ enum SettingsSchema {
 
     /// Settings the program reads but the window deliberately doesn't show.
     ///
-    /// One entry, and it earns the exception: an API key pasted into the
-    /// config file is a secret, and a text field would put it on screen and
-    /// into a screenshot. The path to a key file is offered instead. Keys
+    /// API keys pasted into the config file are secrets, and a text field
+    /// would put them into screenshots; key-file paths are offered instead.
+    /// The retired Whisper language key is read for compatibility only. Keys
     /// listed here still count as known — a setting amanu obeys must never be
     /// reported as one it ignores.
     static let unrenderedKeys = [
         "transcription.assemblyai.api_key", "transcription.elevenlabs.api_key",
+        // Read-only compatibility for configurations written before the shared mode.
+        "transcription.whisper.language",
     ]
 
     /// Older releases exposed these choices. Retained audio now always becomes
@@ -726,9 +761,10 @@ enum SettingsSchema {
     /// an Intel Mac is not misspelled, and reporting a working setting as
     /// unread is the one direction `strayKeys` must never fail in.
     static var unrenderedLocalModelKeys: [String] {
-        Platform.supportsLocalModels
+        Platform.supportsAppleSiliconModels
             ? []
-            : ["live_transcription.enabled", "transcription.model"]
+            : ["live_transcription.enabled", "transcription.model",
+               "transcription.local_diarization"]
     }
 
     /// Every key the program understands, as `a.b` strings — used to spot

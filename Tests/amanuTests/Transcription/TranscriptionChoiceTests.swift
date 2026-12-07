@@ -184,14 +184,78 @@ struct TranscriptionChoiceTests {
         #expect(!TranscriptionChoice.rowNeedsKey(pending: nil, cloudOn: false))
     }
 
-    /// The Intel half of the universal binary: there is no local model, so
-    /// the local switch cannot be on however the config reads.
+    @Test("A working key hides the field until someone asks to replace it")
+    func keyFieldStaysHiddenUntilReplacement() {
+        #expect(!TranscriptionChoice.showsKeyField(
+            pending: nil, replacing: nil, inForceHasKey: true))
+        #expect(TranscriptionChoice.showsKeyField(
+            pending: nil, replacing: "openai", inForceHasKey: true))
+        #expect(TranscriptionChoice.showsKeyField(
+            pending: "openai", replacing: nil, inForceHasKey: false))
+        #expect(TranscriptionChoice.showsKeyField(
+            pending: nil, replacing: nil, inForceHasKey: false))
+        #expect(TranscriptionChoice.showsKeyField(
+            pending: nil, replacing: "assemblyai", inForceHasKey: true))
+        #expect(TranscriptionChoice.showsKeyField(
+            pending: nil, replacing: "elevenlabs", inForceHasKey: true))
+    }
+
+    @Test("Replacing a key names the provider whose secret will change")
+    func replaceKeyPromptNamesTheProvider() {
+        #expect(TranscriptionChoice.keyPrompt(
+            pending: nil, replacing: "openai", inForce: "openai", cloudOn: true)
+            == "paste a new OpenAI key to replace the saved one")
+        #expect(TranscriptionChoice.keyPrompt(
+            pending: nil, replacing: "assemblyai", inForce: "openai", cloudOn: true)
+            == "paste a new AssemblyAI key to replace the saved one")
+        #expect(TranscriptionChoice.keyPrompt(
+            pending: nil, replacing: "elevenlabs", inForce: "openai", cloudOn: true)
+            == "paste a new ElevenLabs key to replace the saved one")
+        #expect(TranscriptionChoice.keyPrompt(
+            pending: "openai", replacing: "assemblyai", inForce: "assemblyai", cloudOn: true)
+            == "paste a key to move to OpenAI")
+    }
+
+    @Test("Replacing a saved key does not switch the provider")
+    func replacementDoesNotSwitchProvider() {
+        #expect(TranscriptionChoice.keyReplacementOnly(replacing: "openai", pending: nil))
+        #expect(TranscriptionChoice.keyReplacementOnly(replacing: "elevenlabs", pending: nil))
+        #expect(!TranscriptionChoice.keyReplacementOnly(replacing: nil, pending: "openai"))
+        #expect(!TranscriptionChoice.keyReplacementOnly(replacing: nil, pending: nil))
+        #expect(!TranscriptionChoice.keyReplacementOnly(
+            replacing: "openai", pending: "assemblyai"))
+    }
+
+    /// The Intel half of the universal binary: Parakeet needs Apple Silicon,
+    /// while Whisper and the Georgian engine run locally on x86_64 CPUs.
     @Test("Without local models the local switch is always off")
     func intel() {
         #expect(!Self.read("auto", localModels: false).local)
         #expect(!Self.read("parakeet", localModels: false).local)
         // And auto still means the cloud there — the engine that can run.
         #expect(Self.read("auto", localModels: false).cloud)
+    }
+
+    @Test("On Intel Macs Whisper and Georgian stay available while Parakeet resolves to Whisper")
+    func intelSupportsWhisperAndGeorgian() {
+        #expect(Platform.supportsLocalEngine("whisper", appleSilicon: false))
+        #expect(Platform.supportsLocalEngine("georgian", appleSilicon: false))
+        #expect(!Platform.supportsLocalEngine("parakeet", appleSilicon: false))
+        #expect(Platform.resolvedLocalEngine("parakeet", appleSilicon: false) == "whisper")
+        #expect(Platform.resolvedLocalEngine("georgian", appleSilicon: false) == "georgian")
+
+        let choice = TranscriptionChoice.read(
+            engine: "auto", cloudProvider: "assemblyai", enabled: true,
+            localModels: true, localEngine: "parakeet", appleSilicon: false)
+        #expect(choice.local)
+        #expect(choice.localEngine == "whisper")
+
+        let georgian = TranscriptionChoice.read(
+            engine: "georgian", cloudProvider: "assemblyai", enabled: true,
+            localModels: true, localEngine: "parakeet", appleSilicon: false)
+        #expect(georgian.local)
+        #expect(!georgian.cloud)
+        #expect(georgian.localEngine == "georgian")
     }
 
     /// An engine name from a future version, or a typo, is auto — the same

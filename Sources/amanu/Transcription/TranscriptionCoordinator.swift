@@ -42,8 +42,11 @@ actor TranscriptionCoordinator {
     /// The engine the session in hand was given, for the failure report when
     /// it throws: nil until one was prepared.
     private var current: TranscriptionEngine?
+    private var diarizer: DiarizationEngine?
+    private var diarizationFailure: String?
     private let onStop: @Sendable () -> String?
     private let echoCanceller: EchoCancellerFactory
+    private let keepAwake: Wakefulness.Hold
 
     typealias EchoCancellerFactory = @Sendable () throws -> EchoCanceller
 
@@ -52,18 +55,22 @@ actor TranscriptionCoordinator {
     /// real wants the configured answer, and wants it decided late.
     init(engine: TranscriptionEngine? = nil,
          onStop: @escaping @Sendable () -> String? = { Config.onStop() },
-         echoCanceller: @escaping EchoCancellerFactory = { try EchoCanceller() }) {
+         echoCanceller: @escaping EchoCancellerFactory = { try EchoCanceller() },
+         keepAwake: @escaping Wakefulness.Hold = Wakefulness.holdAwake) {
         engines = EngineResolver(fixed: engine)
         self.onStop = onStop
         self.echoCanceller = echoCanceller
+        self.keepAwake = keepAwake
     }
 
     init(engines: EngineResolver,
          onStop: @escaping @Sendable () -> String? = { Config.onStop() },
-         echoCanceller: @escaping EchoCancellerFactory = { try EchoCanceller() }) {
+         echoCanceller: @escaping EchoCancellerFactory = { try EchoCanceller() },
+         keepAwake: @escaping Wakefulness.Hold = Wakefulness.holdAwake) {
         self.engines = engines
         self.onStop = onStop
         self.echoCanceller = echoCanceller
+        self.keepAwake = keepAwake
     }
 
     func setStatusHandler(_ handler: @escaping @Sendable (Status) -> Void) {
@@ -73,13 +80,6 @@ actor TranscriptionCoordinator {
     /// Queue a finished session. With transcription disabled in config, the
     /// on_stop hook still fires — it just gets an untranscribed folder.
     func enqueue(_ sessionDir: URL) {
-        guard Config.transcriptionEnabled() else {
-            Task {
-                do { try await archiveRecordingOnly(sessionDir) }
-                catch { log(sessionDir, "recording-only archive deferred: \(error)") }
-            }
-            return
-        }
         requeueHeldBack()
         add(sessionDir)
         drainIfIdle()
@@ -126,7 +126,13 @@ actor TranscriptionCoordinator {
     func resumePending(root: URL) {
         // A config that cannot be read holds the queue — see `Config.Unreadable`.
         // The app offers the folder again once the file is fixed.
-        guard Config.unreadableReason == nil, Config.transcriptionEnabled() else { return }
+        guard Config.unreadableReason == nil else { return }
+        if !Config.transcriptionEnabled() {
+            let uncompressed = Self.uncompressedRecordingOnlySessions(in: root)
+            for dir in uncompressed { add(dir) }
+            drainIfIdle()
+            return
+        }
         requeueHeldBack()
         let pending = Self.pendingSessions(in: root)
         for dir in pending { add(dir) }
@@ -136,6 +142,17 @@ actor TranscriptionCoordinator {
             ))
         }
         drainIfIdle()
+    }
+
+    static func uncompressedRecordingOnlySessions(in root: URL) -> [URL] {
+        let fm = FileManager.default
+        return SessionInventory.sessionFolders(in: root).filter { dir in
+            guard !SessionClaim.isHeld(dir) else { return false }
+            guard (SessionState.value(dir, "compressed") as? Bool) != true else { return false }
+            let hasMic = fm.fileExists(atPath: dir.appendingPathComponent("mic.caf").path)
+            let hasSystem = fm.fileExists(atPath: dir.appendingPathComponent("system.caf").path)
+            return hasMic || hasSystem
+        }
     }
 
     /// The folders `resumePending` would take, as a plain question about a
@@ -174,8 +191,21 @@ actor TranscriptionCoordinator {
     }
 
     private func drain() async {
+        // Idle sleep is held off while the queue drains, and only then. The
+        // `defer` gives the activity back on every way out, and a drain
+        // restarted at the bottom begins its own.
+        let release = keepAwake("amanu is transcribing a meeting")
+        defer { release() }
         while !queue.isEmpty {
             let dir = queue.removeFirst()
+            if !Config.transcriptionEnabled() {
+                do {
+                    try await archiveRecordingOnly(dir)
+                } catch {
+                    log(dir, "recording-only archive deferred: \(error)")
+                }
+                continue
+            }
             publish(.transcribing(session: dir.lastPathComponent, queued: queue.count))
             do {
                 try await transcribeAndAnnounce(dir)
@@ -241,7 +271,7 @@ actor TranscriptionCoordinator {
     /// it wants the failure back to print and to exit on. The work is the same
     /// either way, down to pulling one channel out of `audio.m4a` — a settled
     /// session has nothing else left to transcribe from.
-    func transcribeNow(_ dir: URL) async throws {
+    func transcribeNow(_ dir: URL, releaseWhenDone: Bool = true) async throws {
         do {
             try await transcribeAndAnnounce(dir)
         } catch let busy as SessionClaim.Busy {
@@ -249,21 +279,21 @@ actor TranscriptionCoordinator {
             // against it — the person gets the sentence and the folder is left
             // exactly as the process that owns it expects to find it.
             log(dir, "\(busy)")
-            await releaseEngine()
+            if releaseWhenDone { await releaseEngine() }
             throw busy
         } catch let held as Config.Unreadable {
             log(dir, "\(held)")
-            await releaseEngine()
+            if releaseWhenDone { await releaseEngine() }
             throw held
         } catch is AlreadyTranscribed {
             // The transcript asked for exists: whoever wrote it did the work.
         } catch {
             log(dir, "transcription failed: \(error)")
             TranscriptionFailurePolicy.record(error, for: dir, engine: current)
-            await releaseEngine()
+            if releaseWhenDone { await releaseEngine() }
             throw error
         }
-        await releaseEngine()
+        if releaseWhenDone { await releaseEngine() }
     }
 
     /// One session from end to end: the transcript, then the banner and the
@@ -322,8 +352,37 @@ actor TranscriptionCoordinator {
         StopHook.fireIfOwed(dir, command: onStop())
     }
 
-    private func releaseEngine() async {
+    func releaseEngine() async {
         await engines.release()
+        if let diarizer { await diarizer.release() }
+        diarizer = nil
+        diarizationFailure = nil
+    }
+
+    private func wantsLocalDiarization(
+        engine: TranscriptionEngine, meta: SessionMeta
+    ) -> Bool {
+        Config.transcriptionLocalDiarization()
+            && Platform.supportsAppleSiliconModels
+            && engine.input == .perTrack
+            && !meta.isSingleSource
+            && meta.track(for: "them") != nil
+    }
+
+    private func preparedDiarizer(in dir: URL) async -> DiarizationEngine? {
+        if let diarizer { return diarizer }
+        if diarizationFailure != nil { return nil }
+        let engine = DiarizationEngine()
+        do {
+            try await engine.prepare()
+        } catch {
+            diarizationFailure = "\(error)"
+            log(dir, "local diarization unavailable — \(error); the far side stays \"them\"")
+            return nil
+        }
+        diarizer = engine
+        log(dir, "local diarization ready (\(engine.model))")
+        return engine
     }
 
     /// The session had its transcript by the time its claim was taken.
@@ -380,8 +439,14 @@ actor TranscriptionCoordinator {
             SessionState.update(dir, with: ["audio_echo_cancellation": nil])
         }
 
+        var farSide: DiarizationEngine?
+        if wantsLocalDiarization(engine: engine, meta: meta) {
+            farSide = await preparedDiarizer(in: dir)
+        }
+
         let inputs = TranscriptionInputs(
-            session: dir, audio: audioDirectory, meta: meta, engine: engine)
+            session: dir, audio: audioDirectory, meta: meta, engine: engine,
+            diarizer: farSide)
         var merged: [Transcript.Segment]
         var echoFilterRan = false
         var echoesDropped = 0
@@ -456,7 +521,12 @@ actor TranscriptionCoordinator {
         // and neither reads the audio: they work from the transcript. Making
         // the gigabyte wait for a model it isn't going to be shown to would be
         // paying twice for nothing.
-        TrackCompressor.settle(sessionDir: dir)
+        // Evaluate `keep_audio` on this task so `@TaskLocal Home.current` is
+        // preserved before moving audio compression onto a utility thread.
+        let keepAudio = Config.keepAudio()
+        await Task.detached(priority: .utility) {
+            TrackCompressor.settle(sessionDir: dir, keepAudio: keepAudio)
+        }.value
         TranscriptionScratch.remove(in: dir)
         return engine
     }
@@ -477,9 +547,9 @@ actor TranscriptionCoordinator {
         in dir: URL, mic: SessionMeta.Track, system: SessionMeta.Track
     ) async throws -> OfflineEchoAudio.Result? {
         let microphone = OfflineEchoAudio.Source(
-            url: dir.appendingPathComponent(mic.file), channel: mic.channel ?? 0, offsetMs: mic.offsetMs)
+            url: dir.appendingPathComponent(mic.file), channel: mic.channel, offsetMs: mic.offsetMs)
         let reference = OfflineEchoAudio.Source(
-            url: dir.appendingPathComponent(system.file), channel: system.channel ?? 0, offsetMs: system.offsetMs)
+            url: dir.appendingPathComponent(system.file), channel: system.channel, offsetMs: system.offsetMs)
         let factory = echoCanceller
         log(dir, "removing acoustic echo from a microphone copy before transcription")
         let worker = Task.detached(priority: .utility) {

@@ -36,6 +36,25 @@ final class RecordingSession {
             case .microphone(let error): return "microphone: \(error)"
             }
         }
+
+        /// What the banner says: that the call is not being recorded and what to
+        /// try. The system's own error text is for the log, not for the person.
+        var bannerBody: String {
+            switch self {
+            case .microphone:
+                return localised(
+                    "The microphone wouldn't start, so this call is not being recorded. "
+                        + "If it keeps happening, quit and reopen amanu.",
+                    "Микрофон не запустился, звонок не записывается. "
+                        + "Если повторяется — закройте и снова откройте amanu.")
+            case .systemAudio:
+                return localised(
+                    "System audio wouldn't start, so this call is not being recorded. "
+                        + "Check the permission in amanu Setup.",
+                    "Системный звук не запустился, звонок не записывается. "
+                        + "Проверьте разрешение в настройках amanu.")
+            }
+        }
     }
 
     /// What started this session. Manual recordings are never stopped or
@@ -334,6 +353,11 @@ final class RecordingSession {
     }
 
     // MARK: - levels
+
+    func takeMeterPeaks() -> (mic: Float?, system: Float?) {
+        guard !isPaused else { return (nil, nil) }
+        return (mic.takeMeterPeak(), system.takeMeterPeak())
+    }
 
     /// When either track last carried something audible. The auto-record
     /// controller's silence backstop reads this; nil means nothing has been
@@ -772,7 +796,7 @@ final class RecordingSession {
         // the wrong process delivers zeroed buffers for as long as you like.
         // If you have been talking and nothing has come back for five minutes,
         // say so — once — rather than letting an hour go by.
-        guard !farEndWarningShown else { return }
+        guard !farEndWarningShown, !isPaused else { return }
         guard Self.shouldWarnAboutFarEndSilence(
             scope: system.scope,
             recordingStartedAt: startedAt,

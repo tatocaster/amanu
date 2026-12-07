@@ -27,6 +27,7 @@ final class StatusWindow {
     /// The rows, kept because the window's height is measured from them.
     private let rows = NSStackView()
     private let icon = NSImageView()
+    private let audioMeters = RecordingMetersView()
     private let stateLabel = NSTextField(labelWithString: localised("ready", "готов"))
     private let transcriptionLabel = NSTextField(labelWithString: "")
     /// What is wrong with the config file, when something is — see
@@ -59,7 +60,7 @@ final class StatusWindow {
     /// and goes — the transcription line, the line saying why it is not
     /// recording, the live section — so the height it actually needs is
     /// measured; see `fittingHeight`.
-    private static let compactSize = NSSize(width: 320, height: 210)
+    private static let compactSize = NSSize(width: 320, height: 312)
     private static let expandedHeight: CGFloat = 460
     private var liveTextVisible = false
     private var heightBeforeLive: CGFloat?
@@ -203,7 +204,7 @@ final class StatusWindow {
 
         importStatus.onCancel = { [weak self] in self?.onCancelImport?() }
         rows.setViews([
-            header, configProblemLabel, transcriptionLabel, buttons, autoRecordCheckbox, decisionLabel,
+            header, audioMeters, configProblemLabel, transcriptionLabel, buttons, autoRecordCheckbox, decisionLabel,
             importStatus, importButton, openFolder, manage, liveSection,
         ], in: .top)
         rows.orientation = .vertical
@@ -240,6 +241,7 @@ final class StatusWindow {
             rows.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             rows.trailingAnchor.constraint(equalTo: container.trailingAnchor),
             fill,
+            audioMeters.widthAnchor.constraint(equalTo: rows.widthAnchor, constant: -32),
             buttons.widthAnchor.constraint(equalTo: rows.widthAnchor, constant: -32),
             transcriptionLabel.widthAnchor.constraint(equalTo: rows.widthAnchor, constant: -32),
             configProblemLabel.widthAnchor.constraint(equalTo: rows.widthAnchor, constant: -32),
@@ -258,9 +260,8 @@ final class StatusWindow {
         // The autosaved frame remembers whatever height the window last had —
         // including the tall one it takes while a live transcript is running.
         // Idle, it opens compact again; the position is still remembered.
-        if panel.frame.height > Self.compactSize.height {
-            resize(to: Self.compactSize.height)
-        }
+        let compactFrame = panel.frameRect(forContentRect: NSRect(origin: .zero, size: Self.compactSize))
+        resize(to: compactFrame.height)
         update(state: .idle, elapsed: nil)
     }
 
@@ -304,6 +305,12 @@ final class StatusWindow {
 
     var isVisible: Bool { panel.isVisible }
 
+    var wantsAudioLevels: Bool { panel.isVisible && !panel.isMiniaturized }
+
+    func updateAudioLevels(mic: Float?, system: Float?) {
+        audioMeters.update(mic: mic, system: system)
+    }
+
     func hide() {
         panel.orderOut(nil)
     }
@@ -336,6 +343,7 @@ final class StatusWindow {
             pauseButton.title = localised("Resume", "Продолжить")
             pauseButton.isEnabled = true
         }
+        audioMeters.setActive(state == .recording)
     }
 
     func updateTranscription(_ text: String?) {

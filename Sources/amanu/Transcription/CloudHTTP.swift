@@ -256,13 +256,20 @@ struct CloudHTTP: Sendable {
         guard let value = response.value(forHTTPHeaderField: "Retry-After")?
             .trimmingCharacters(in: .whitespaces), !value.isEmpty
         else { return nil }
-        if let seconds = Double(value), seconds >= 0 { return .milliseconds(Int(seconds * 1000)) }
+        // Cap before converting to Int milliseconds so malformed or huge values
+        // (e.g. `inf` or `1e20`) cannot trap on integer conversion.
+        let maxSeconds = 86_400.0 * 365.0
+        if let seconds = Double(value), seconds.isFinite, seconds >= 0 {
+            return .milliseconds(Int(min(seconds, maxSeconds) * 1000))
+        }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(identifier: "GMT")
         formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
         guard let date = formatter.date(from: value) else { return nil }
-        return .milliseconds(Int(max(0, date.timeIntervalSince(now)) * 1000))
+        let delta = max(0, date.timeIntervalSince(now))
+        guard delta.isFinite else { return nil }
+        return .milliseconds(Int(min(delta, maxSeconds) * 1000))
     }
 
     static func backoff(attempt: Int, policy: RetryPolicy) -> Duration {
@@ -321,20 +328,23 @@ struct CloudHTTP: Sendable {
     }
 
     /// Send a file as a multipart form: the one request shape OpenAI and
-    /// ElevenLabs share.
+    /// ElevenLabs share. `retryTransportErrors` is for a file small enough
+    /// that uploading it again is cheaper than giving up — a piece of a
+    /// meeting, not the whole of one.
     func sendMultipart(
         to url: URL,
         fields: [(String, String)],
         file: URL,
         key: String,
         what: String,
-        timeout: TimeInterval
+        timeout: TimeInterval,
+        retryTransportErrors: Bool = false
     ) async throws -> Data {
         let boundary = "amanu.\(UUID().uuidString)"
         let body = FileManager.default.temporaryDirectory
             .appendingPathComponent("amanu-\(service.rawValue)-\(UUID().uuidString).multipart")
-        try Self.writeMultipart(fields: fields, file: file, boundary: boundary, to: body)
         defer { try? FileManager.default.removeItem(at: body) }
+        try Self.writeMultipart(fields: fields, file: file, boundary: boundary, to: body)
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -342,7 +352,8 @@ struct CloudHTTP: Sendable {
             "multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "content-type")
         request.timeoutInterval = timeout
         return try await send(
-            request, body: .file(body), key: key, what: what, retryTransportErrors: false)
+            request, body: .file(body), key: key, what: what,
+            retryTransportErrors: retryTransportErrors)
     }
 }
 

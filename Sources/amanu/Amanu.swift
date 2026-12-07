@@ -1,6 +1,7 @@
 import AppKit
 import ArgumentParser
 import Foundation
+import os.lock
 
 @main
 struct Amanu: ParsableCommand {
@@ -9,11 +10,16 @@ struct Amanu: ParsableCommand {
         abstract: "Local meeting recorder + transcriber. Records mic and system audio as two tracks, then transcribes on-device.",
         subcommands: [
             Run.self, Setup.self, Doctor.self, Install.self, Sessions.self, FormatTranscripts.self,
-            ProcessSession.self,
+            ProcessSession.self, TranscribeFile.self,
             Record.self, AnalyticsCommand.self,
         ],
         defaultSubcommand: Run.self
     )
+
+    static func main() {
+        let args = Runtime.meaningfulArguments(Array(CommandLine.arguments.dropFirst()))
+        main(args)
+    }
 }
 
 struct Run: ParsableCommand {
@@ -161,10 +167,30 @@ struct Run: ParsableCommand {
         app.delegate = delegate
         app.mainMenu = Self.mainMenu(settingsTarget: delegate)
 
-        let sigint = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
+        // Handle SIGINT/SIGTERM off the main queue with a watchdog: if the main
+        // thread is wedged (e.g. inside a stalled Core Audio HAL RPC), a signal
+        // handler scheduled only on `.main` would never run and the process
+        // would ignore SIGTERM until SIGKILL.
+        let signalQueue = DispatchQueue(label: "me.samat.amanu.signals", qos: .userInitiated)
+        let shutdownStarted = OSAllocatedUnfairLock(initialState: false)
+        func handleTerminationSignal(_ sig: Int32, message: String) {
+            FileHandle.standardError.write(Data(message.utf8))
+            DispatchQueue.main.async {
+                shutdownStarted.withLock { $0 = true }
+                MainActor.assumeIsolated { controller.shutdown() }
+            }
+            signalQueue.asyncAfter(deadline: .now() + 5) {
+                guard !shutdownStarted.withLock({ $0 }) else { return }
+                FileHandle.standardError.write(Data(
+                    "main thread unresponsive on signal \(sig) — exiting\n".utf8
+                ))
+                _exit(128 + sig)
+            }
+        }
+
+        let sigint = DispatchSource.makeSignalSource(signal: SIGINT, queue: signalQueue)
         sigint.setEventHandler {
-            FileHandle.standardError.write(Data("\nshutting down\n".utf8))
-            MainActor.assumeIsolated { controller.shutdown() }
+            handleTerminationSignal(SIGINT, message: "\nshutting down\n")
         }
         sigint.resume()
         signal(SIGINT, SIG_IGN)
@@ -174,10 +200,9 @@ struct Run: ParsableCommand {
         // it kills us outright. PCM capture is recoverable after a hard kill,
         // but handling SIGTERM still turns a reboot into a clean stop with a
         // finished meta.json instead of work the next launch has to adopt.
-        let sigterm = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        let sigterm = DispatchSource.makeSignalSource(signal: SIGTERM, queue: signalQueue)
         sigterm.setEventHandler {
-            FileHandle.standardError.write(Data("\nSIGTERM — finalizing\n".utf8))
-            MainActor.assumeIsolated { controller.shutdown() }
+            handleTerminationSignal(SIGTERM, message: "\nSIGTERM — finalizing\n")
         }
         sigterm.resume()
         signal(SIGTERM, SIG_IGN)
@@ -195,8 +220,9 @@ struct Run: ParsableCommand {
         ))
         app.run()
         // Retained until the run loop exits: NSApp's delegate reference is
-        // weak, and a deallocated one silently stops handling Dock clicks.
-        withExtendedLifetime(delegate) {}
+        // weak, and the signal sources are local constants that release
+        // optimization could otherwise release while `SIG_IGN` remains active.
+        withExtendedLifetime((delegate, sigint, sigterm, sigusr1)) {}
     }
 }
 
@@ -232,6 +258,7 @@ final class AppController {
     private lazy var settings: SettingsWindow = {
         let window = SettingsWindow()
         window.isRecording = { [weak self] in self?.isRecording == true }
+        window.onCalendarGranted = { [weak self] in self?.calendar?.markAuthorized() }
         return window
     }()
     /// Built on first use, like the others, and for a stronger reason: most
@@ -240,6 +267,7 @@ final class AppController {
     private lazy var setupWindow: SetupWindow = {
         let setup = SetupWindow()
         setup.isRecording = { [weak self] in self?.isRecording == true }
+        setup.onCalendarGranted = { [weak self] in self?.calendar?.markAuthorized() }
         setup.onFinished = { [weak self] in
             self?.startAutomaticFeatures(requestCalendarAccess: false)
             self?.offerSetup()
@@ -275,6 +303,7 @@ final class AppController {
         session.map { Date().timeIntervalSince($0.startedAt) }
     }
     private var ticker: Timer?
+    private var meterTicker: Timer?
     private var recordingsBuilt = false
     private lazy var recordings: RecordingsWindow = {
         recordingsBuilt = true
@@ -306,7 +335,8 @@ final class AppController {
     /// App Nap throttles timers, network and IPC for an app nobody is looking
     /// at — which is amanu's normal condition and exactly when it must not be
     /// slow. A recorder that answers a request three seconds late has already
-    /// missed the beginning of the meeting.
+    /// missed the beginning of the meeting. It lets the Mac idle-sleep: keeping
+    /// it awake is the recording's and the queue's business, not the waiting's.
     private var awake: NSObjectProtocol?
     /// Held only while recording: the Mac may sleep between meetings, but not
     /// in the middle of one.
@@ -335,7 +365,7 @@ final class AppController {
             waitForQueue: { [transcription] in await transcription.waitUntilIdle() },
             sweep: { [weak self] in
                 guard let self else { return }
-                await PostProcessor.sweep(root: root)
+                await PostProcessor.sweep(root: self.root)
                 sessionsChanged()
             })
 
@@ -400,7 +430,7 @@ final class AppController {
         }
 
         awake = ProcessInfo.processInfo.beginActivity(
-            options: [.userInitiated, .suddenTerminationDisabled, .automaticTerminationDisabled],
+            options: Wakefulness.lifetime,
             reason: "amanu watches for meetings and answers its command line")
 
         offerSetup()
@@ -590,12 +620,12 @@ final class AppController {
 
     private func showImport(_ update: MediaImportCoordinator.Update) {
         window.updateImport(update)
-        recordings.updateImport(update)
+        if recordingsBuilt { recordings.updateImport(update) }
     }
 
     private func finishImport(_ result: MediaImportCoordinator.Result) {
         window.finishImport(result)
-        recordings.finishImport(result)
+        if recordingsBuilt { recordings.finishImport(result) }
     }
 
     /// Stop any live session cleanly (finalizing files) and exit.
@@ -718,7 +748,7 @@ final class AppController {
         // Close the old epoch synchronously. Any partial result already in
         // flight is rejected by the coordinator's epoch check.
         session.installLiveAudioSinks(mic: nil, system: nil)
-        let language = LiveTranscriptionLanguage.prompt(for: Config.transcriptionLanguage())
+        let language = LiveTranscriptionLanguage.prompt(for: Config.transcriptionLanguageHint())
         Task { [liveTranscription] in
             await liveTranscription.setEnabled(enabled, language: language)
         }
@@ -770,18 +800,18 @@ final class AppController {
             // new to say the second time.
             notifyUser(
                 title: localised("amanu — recording failed", "amanu — не удалось начать запись"),
-                body: "\(error)",
+                body: (error as? RecordingSession.StartFailure)?.bannerBody ?? "\(error)",
                 replacing: Self.startFailedBanner)
             return false
         }
 
         recordingActivity = ProcessInfo.processInfo.beginActivity(
-            options: [.userInitiated, .idleSystemSleepDisabled],
+            options: Wakefulness.recording,
             reason: "amanu is recording a meeting")
 
         guard let newSession = session else { return true }
         let liveEnabled = Config.liveTranscriptionEnabled()
-        let liveLanguage = LiveTranscriptionLanguage.prompt(for: Config.transcriptionLanguage())
+        let liveLanguage = LiveTranscriptionLanguage.prompt(for: Config.transcriptionLanguageHint())
         Task { [weak self, liveTranscription] in
             await liveTranscription.beginRecording(
                 enabled: liveEnabled,
@@ -1008,6 +1038,26 @@ final class AppController {
         menuBar.update(state: state, elapsed: elapsed)
         window.update(state: state, elapsed: elapsed)
         DockPresentation.update(state: state, elapsed: elapsed)
+        updateMeterTicker(recording: state == .recording)
+    }
+
+    private func updateMeterTicker(recording: Bool) {
+        guard recording else {
+            meterTicker?.invalidate()
+            meterTicker = nil
+            return
+        }
+        guard meterTicker == nil else { return }
+        let timer = Timer(timeInterval: 0.04, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.window.wantsAudioLevels, let session = self.session else { return }
+                let levels = session.takeMeterPeaks()
+                self.window.updateAudioLevels(mic: levels.mic, system: levels.system)
+            }
+        }
+        timer.tolerance = 0.01
+        RunLoop.main.add(timer, forMode: .common)
+        meterTicker = timer
     }
 
     private func tick() {
@@ -1044,7 +1094,7 @@ final class AppController {
     /// isolated because `amanu doctor` prints the same number from a command
     /// that never touches AppKit, and one shape for it is the point.
     nonisolated static func format(_ interval: TimeInterval) -> String {
-        let total = Int(interval)
+        let total = max(0, Int(interval))
         let h = total / 3600, m = (total % 3600) / 60, s = total % 60
         return h > 0
             ? String(format: "%d:%02d:%02d", h, m, s)

@@ -47,6 +47,15 @@ actor ParakeetEngine: TranscriptionEngine {
         }
     }
 
+    struct OversizedAudio: TranscriptionFailure, CustomStringConvertible {
+        let file: URL
+        let frames: AVAudioFramePosition
+        var isPermanent: Bool { true }
+        var description: String {
+            "\(file.lastPathComponent) has \(frames) frames, beyond Parakeet's \(AVAudioFrameCount.max)-frame limit"
+        }
+    }
+
     /// The configured model version, warning and falling back rather than
     /// silently transcribing with one the user didn't ask for. Shared with
     /// `amanu doctor` so the cache check can't drift from what we download.
@@ -69,13 +78,16 @@ actor ParakeetEngine: TranscriptionEngine {
     private let version: AsrModelVersion
     /// The languages this recording may be in — one, two, or none at all.
     private let expected: [Language]
+    private let languagePolicy: TranscriptionLanguagePolicy
     private var manager: AsrManager?
 
     init(version: AsrModelVersion = ParakeetEngine.configuredVersion()) {
         self.version = version
 
-        let configured = Config.transcriptionLanguage()
-        let codes = MeetingLanguages.expected(primary: configured)
+        let policy = Config.transcriptionLanguagePolicy(for: "parakeet")
+        languagePolicy = policy
+        let configured = Config.transcriptionLanguageHint()
+        let codes = policy.expectedLanguages
         if let configured, !configured.isEmpty, codes.isEmpty {
             let warning = "warning: parakeet doesn't know language \"\(configured)\" — "
                 + "transcribing without a script hint\n"
@@ -103,6 +115,7 @@ actor ParakeetEngine: TranscriptionEngine {
     }
 
     func prepare() async throws {
+        try languagePolicy.validate(engine: name, model: model)
         guard manager == nil else { return }
         let models = try await AsrModels.downloadAndLoad(version: version)
         let manager = AsrManager()
@@ -111,20 +124,27 @@ actor ParakeetEngine: TranscriptionEngine {
     }
 
     func transcribe(_ audio: URL) async throws -> [TranscriptSegment] {
-        guard manager != nil else { throw EngineError.notPrepared }
-
         // A track with no frames (recorder died before its first buffer)
         // makes AVFoundation raise an ObjC exception deep inside the
         // resampler — uncatchable from Swift, so it takes the whole daemon
         // down. Check readability up front instead.
         do {
             let probe = try AVAudioFile(forReading: audio)
-            guard probe.length > 0 else { throw EngineError.unreadableAudio(audio, nil) }
-        } catch let error as EngineError {
+            let frames = probe.length
+            guard frames > 0 else { throw EngineError.unreadableAudio(audio, nil) }
+            // FluidAudio 0.15.5 converts the remaining frame count to UInt32
+            // before limiting each read to the buffer size. A larger CAF
+            // traps during conversion, even if opening it succeeded.
+            guard frames <= AVAudioFramePosition(AVAudioFrameCount.max) else {
+                throw OversizedAudio(file: audio, frames: frames)
+            }
+        } catch let error as TranscriptionFailure {
             throw error
         } catch {
             throw EngineError.unreadableAudio(audio, error)
         }
+
+        guard manager != nil else { throw EngineError.notPrepared }
 
         // Where every expected language is written in the same alphabet, the
         // filter is known before a word is heard and one pass is the job.

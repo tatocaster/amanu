@@ -192,27 +192,32 @@ app: build $(ICON)
 	@# Innermost first. codesign seals what it finds, so anything signed after
 	@# the app that contains it invalidates the app's own seal — and the failure
 	@# shows up as a Gatekeeper rejection on someone else's Mac, not here.
-	@for nested in \
+	@# Only ad-hoc (`-`) local builds skip the secure timestamp; real signing
+	@# identities retry transient TSA hiccups and fail loudly rather than
+	@# silently producing an unnotarizable bundle.
+	@set -e; ts_flag="--timestamp"; if [ "$(SIGN_ID)" = "-" ]; then ts_flag="--timestamp=none"; fi; \
+	sign_with_retry() { \
+		for attempt in 1 2 3; do \
+			if codesign "$$@"; then return 0; fi; \
+			echo "codesign attempt $$attempt failed — retrying in 2s" >&2; \
+			sleep 2; \
+		done; \
+		return 1; \
+	}; \
+	for nested in \
 		$(APP)/Contents/Frameworks/liblocalvqe.dylib \
 		$(APP)/Contents/Frameworks/whisper.framework \
 		$(APP)/Contents/Frameworks/CTranscribe.framework \
 		$(APP)/Contents/Frameworks/Sparkle.framework/Versions/B/Autoupdate \
 		$(APP)/Contents/Frameworks/Sparkle.framework/Versions/B/Updater.app \
 		$(APP)/Contents/Frameworks/Sparkle.framework ; do \
-		codesign --force --sign "$(SIGN_ID)" $(RUNTIME_OPTS) --timestamp "$$nested" \
-			2>/dev/null \
-		|| codesign --force --sign "$(SIGN_ID)" $(RUNTIME_OPTS) --timestamp=none "$$nested" ; \
-	done
-	@codesign --force --sign "$(SIGN_ID)" \
+		sign_with_retry --force --sign "$(SIGN_ID)" $(RUNTIME_OPTS) "$$ts_flag" "$$nested"; \
+	done; \
+	sign_with_retry --force --sign "$(SIGN_ID)" \
 		--identifier me.samat.amanu \
 		$(RUNTIME_OPTS) \
 		--entitlements Packaging/Amanu.entitlements \
-		--timestamp $(APP) 2>/dev/null \
-	|| codesign --force --sign "$(SIGN_ID)" \
-		--identifier me.samat.amanu \
-		$(RUNTIME_OPTS) \
-		--entitlements Packaging/Amanu.entitlements \
-		--timestamp=none $(APP)
+		"$$ts_flag" $(APP)
 	@codesign --verify --strict --verbose=2 $(APP)
 	@# A missing slice is invisible until someone on the wrong Mac opens the
 	@# disk image, so fail here instead.

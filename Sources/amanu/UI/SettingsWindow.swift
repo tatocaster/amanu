@@ -39,11 +39,14 @@ import AppKit
 /// field shows the default in grey rather than nothing: an untouched setting
 /// still has to say what it does.
 @MainActor
-final class SettingsWindow: NSObject, NSTextFieldDelegate {
+final class SettingsWindow: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     /// Forwarded to the setup form, which will not disturb a running
     /// recording to register a login item or play a test tone.
     var isRecording: (() -> Bool)? {
         didSet { setup.isRecording = isRecording }
+    }
+    var onCalendarGranted: (() -> Void)? {
+        didSet { setup.onCalendarGranted = onCalendarGranted }
     }
 
     private let panel: NSWindow
@@ -96,6 +99,7 @@ final class SettingsWindow: NSObject, NSTextFieldDelegate {
         // Closing hides; the menu reopens it. Same reasoning as the status
         // window — the program outlives its windows.
         panel.isReleasedWhenClosed = false
+        panel.delegate = self
         panel.minSize = NSSize(width: 640, height: 460)
         // Rows and cards come and go as the form redraws; the Tab order has
         // to follow them, or a choice card that appeared after the window
@@ -168,6 +172,10 @@ final class SettingsWindow: NSObject, NSTextFieldDelegate {
         panel.setFrameAutosaveName("amanu.settings")
         if panel.frame.origin == .zero { panel.center() }
         refresh()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        setup.stop()
     }
 
     /// Bring the window up, re-reading the file first: the status window and
@@ -290,9 +298,7 @@ final class SettingsWindow: NSObject, NSTextFieldDelegate {
             }
         }
 
-        // Nothing to weigh and nothing to delete on an Intel Mac: the local
-        // models can't run there, so they were never downloaded.
-        if Platform.supportsLocalModels {
+        if Platform.supportsAnyLocalEngine {
             form.setCustomSpacing(24, after: form.arrangedSubviews.last!)
             for view in modelsSection() { form.addArrangedSubview(view) }
         }
@@ -333,7 +339,7 @@ final class SettingsWindow: NSObject, NSTextFieldDelegate {
     /// deleted — and a list that only ever grew would keep offering to
     /// delete a directory that isn't there any more.
     private func refreshModels() {
-        guard Platform.supportsLocalModels else { return }
+        guard Platform.supportsAnyLocalEngine else { return }
         for view in modelsBox.arrangedSubviews {
             modelsBox.removeArrangedSubview(view)
             view.removeFromSuperview()
@@ -441,8 +447,9 @@ final class SettingsWindow: NSObject, NSTextFieldDelegate {
             engine: Config.transcriptionEngine(),
             cloudProvider: Config.transcriptionCloudProvider(),
             enabled: Config.transcriptionEnabled(),
-            localModels: Platform.supportsLocalModels,
-            localEngine: Config.transcriptionLocalEngine())
+            localModels: Platform.supportsAnyLocalEngine,
+            localEngine: Config.transcriptionLocalEngine(),
+            appleSilicon: Platform.supportsAppleSiliconModels)
         let updates = ModelStorage.updatesAfterDeleting(
             model.kind, choice: choice, liveEnabled: Config.liveTranscriptionEnabled())
 
@@ -605,13 +612,13 @@ final class SettingsWindow: NSObject, NSTextFieldDelegate {
             let field = NSTextField()
             field.usesSingleLineMode = false
             field.lineBreakMode = .byWordWrapping
-            field.maximumNumberOfLines = 14
+            field.maximumNumberOfLines = 0
             field.cell?.wraps = true
             field.cell?.isScrollable = false
             field.delegate = self
             field.target = self
             field.action = #selector(controlChanged(_:))
-            field.heightAnchor.constraint(equalToConstant: 210).isActive = true
+            field.heightAnchor.constraint(greaterThanOrEqualToConstant: 320).isActive = true
             return field
         }
     }

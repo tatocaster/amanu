@@ -15,14 +15,20 @@ final class RecordingsWindow: NSObject {
         let title: String
     }
 
-    static var retranscriptionEngines: [RetranscriptionEngine] { [
-        .init(id: "parakeet", title: "Parakeet"),
-        .init(id: "whisper", title: "Whisper"),
-        .init(id: "georgian", title: "Georgian"),
-        .init(id: "assemblyai", title: "AssemblyAI"),
-        .init(id: "openai", title: "OpenAI"),
-        .init(id: "elevenlabs", title: "ElevenLabs"),
-    ] }
+    static var retranscriptionEngines: [RetranscriptionEngine] {
+        var engines: [RetranscriptionEngine] = []
+        if Platform.supportsAppleSiliconModels {
+            engines.append(.init(id: "parakeet", title: "Parakeet"))
+        }
+        engines += [
+            .init(id: "whisper", title: "Whisper"),
+            .init(id: "georgian", title: "Georgian"),
+            .init(id: "assemblyai", title: "AssemblyAI"),
+            .init(id: "openai", title: "OpenAI"),
+            .init(id: "elevenlabs", title: "ElevenLabs"),
+        ]
+        return engines
+    }
 
     var onImportFiles: (([URL]) -> Void)?
     var onCancelImport: (() -> Void)?
@@ -38,6 +44,8 @@ final class RecordingsWindow: NSObject {
     private let finishButton = NSButton()
     private let retranscribeButton = NSButton()
     private let openTranscriptButton = NSButton()
+    private let copySummaryButton = NSButton()
+    private var copyResetWorkItem: DispatchWorkItem?
     private let openFolderButton = NSButton()
     private let deleteButton = NSButton()
     private let importButton = NSButton()
@@ -197,6 +205,8 @@ final class RecordingsWindow: NSObject {
              localised("Re-transcribe", "Расшифровать заново"), #selector(retranscribeClicked)),
             (openTranscriptButton,
              localised("Open transcript", "Открыть расшифровку"), #selector(openTranscriptClicked)),
+            (copySummaryButton,
+             localised("Copy summary", "Скопировать саммари"), #selector(copySummaryClicked)),
             (openFolderButton, localised("Open folder", "Открыть папку"), #selector(openFolderClicked)),
             (deleteButton, localised("Delete", "Удалить"), #selector(deleteClicked)),
         ] as [(NSButton, String, Selector)] {
@@ -207,6 +217,7 @@ final class RecordingsWindow: NSObject {
         }
         importButton.identifier = NSUserInterfaceItemIdentifier("choose-media-import")
         openTranscriptButton.identifier = NSUserInterfaceItemIdentifier("open-transcript")
+        copySummaryButton.identifier = NSUserInterfaceItemIdentifier("copy-summary")
         openRootButton.identifier = NSUserInterfaceItemIdentifier("open-recordings-folder")
         rootPath.stringValue = root.path
         rootPath.font = .systemFont(ofSize: 11)
@@ -221,7 +232,7 @@ final class RecordingsWindow: NSObject {
 
         let processingButtons = NSStackView(views: [
             finishButton, retranscribeButton, openTranscriptButton,
-            openFolderButton, deleteButton,
+            copySummaryButton, openFolderButton, deleteButton,
         ])
         processingButtons.orientation = .horizontal
         processingButtons.spacing = 8
@@ -333,6 +344,7 @@ final class RecordingsWindow: NSObject {
         text.isEditable = false
         text.isSelectable = true
         text.isRichText = true
+        text.delegate = self
         text.font = .systemFont(ofSize: 13)
         text.textColor = .labelColor
         text.drawsBackground = false
@@ -530,6 +542,7 @@ final class RecordingsWindow: NSObject {
         field.widthAnchor.constraint(equalToConstant: 160).isActive = true
         field.target = self
         field.action = #selector(nameEdited(_:))
+        field.delegate = self
         field.identifier = .init("\(dir.path)\n\(sample.label)")
 
         let turns = localised("\(sample.turns) turns", "реплик: \(sample.turns)")
@@ -566,12 +579,15 @@ final class RecordingsWindow: NSObject {
         let item = selected
         finishButton.isEnabled = !working && (selectedVersion?.isRequest == true
             ? item?.transcript.isOutstanding ?? false
-            : artifactDirectory.map { !PostProcessor.outstanding($0).isEmpty } ?? item?.isOutstanding ?? false)
+            : artifactDirectory.map { !PostProcessor.outstanding($0, retryingFailed: true).isEmpty }
+                ?? (item.map { $0.isOutstanding || $0.postProcessingFailed } ?? false))
         retranscribeButton.isEnabled = !working && (item?.hasAudio ?? false)
         openTranscriptButton.isEnabled = selectedVersion?.isRequest != true && (artifactDirectory.map {
             PostProcessor.readTranscript($0) != nil || FileManager.default.fileExists(
                 atPath: $0.appendingPathComponent("transcript.md").path)
         } ?? false)
+        copySummaryButton.isEnabled = selectedVersion?.isRequest != true
+            && artifactDirectory.flatMap(Self.summary(in:)) != nil
         openFolderButton.isEnabled = item != nil
         deleteButton.isEnabled = !working && item != nil
         busyLabel.isHidden = !working
@@ -620,7 +636,7 @@ final class RecordingsWindow: NSObject {
     /// sentence nothing can call is a sentence nothing can check.
     static func decision(
         for item: SessionInventory.Item,
-        policy: PostProcessor.Policy = .configured,
+        policy: PostProcessor.Policy? = nil,
         transcriptionEnabled: Bool = Config.transcriptionEnabled()
     ) -> Decision {
         switch PostProcessor.plan(for: item, transcriptionEnabled: transcriptionEnabled) {
@@ -629,7 +645,8 @@ final class RecordingsWindow: NSObject {
         case .transcribe(let clearingFirst):
             return .transcribe(clearingFirst: clearingFirst)
         case .finish:
-            return PostProcessor.outstanding(item.dir, policy: policy).isEmpty
+            return PostProcessor.outstanding(item.dir, policy: policy, retryingFailed: true)
+                .isEmpty
                 ? .nothingOwed
                 : .finish
         }
@@ -645,13 +662,29 @@ final class RecordingsWindow: NSObject {
             "Всё, что можно было сделать, уже сделано.")
     }
 
+    /// Said when a retry came back failed. Naming the log file saves a person
+    /// hunting for why, since the window has no room for a full error block.
+    static var failedAgainLine: String {
+        localised(
+            "It didn't work this time either. transcribe.log in the recording's folder says why.",
+            "Снова не вышло. Почему — написано в transcribe.log в папке записи.")
+    }
+
+    /// Said when a retry reached no model at all.
+    static var deferredAgainLine: String {
+        localised(
+            "No model could be reached just now. It will be tried again when the network is back.",
+            "Сейчас не получилось достучаться ни до одной модели — попробую ещё раз сам, "
+                + "когда появится сеть.")
+    }
+
     @objc private func finishClicked() {
         guard let item = selected else { return }
         if let version = selectedVersion, !version.isRequest, version.dir != item.dir {
             working = true
             updateButtons()
             Task {
-                await PostProcessor.finish(version.dir)
+                await PostProcessor.finish(version.dir, retryingFailed: true)
                 working = false
                 reload()
             }
@@ -679,10 +712,17 @@ final class RecordingsWindow: NSObject {
             working = true
             updateButtons()
             Task {
-                let work = await PostProcessor.finish(item.dir)
+                let work = await PostProcessor.finish(item.dir, retryingFailed: true)
                 working = false
                 reload()
-                if work.isEmpty { say(Self.nothingDoneLine(for: item.dir), about: item) }
+                let after = SessionInventory.item(for: item.dir)
+                if work.isEmpty {
+                    say(Self.nothingDoneLine(for: item.dir), about: item)
+                } else if after?.postProcessingFailed == true {
+                    say(Self.failedAgainLine, about: item)
+                } else if after?.speakers == .deferred || after?.summary == .deferred {
+                    say(Self.deferredAgainLine, about: item)
+                }
             }
         }
     }
@@ -731,15 +771,21 @@ final class RecordingsWindow: NSObject {
     /// Confirm recognition because a cloud engine can incur a charge. Existing
     /// results survive both successful and failed attempts.
     @objc private func retranscribeClicked() {
-        confirmRetranscription(engine: nil)
+        confirmRetranscription(item: selected, engine: nil)
     }
 
     @objc private func retranscribeWithEngine(_ sender: NSMenuItem) {
-        confirmRetranscription(engine: sender.representedObject as? String)
+        confirmRetranscription(item: contextMenuItem, engine: sender.representedObject as? String)
     }
 
-    private func confirmRetranscription(engine: String?) {
-        guard let item = selected, item.hasAudio else { return }
+    private var contextMenuItem: SessionInventory.Item? {
+        let row = table.clickedRow
+        if row >= 0, row < items.count { return items[row] }
+        return selected
+    }
+
+    private func confirmRetranscription(item: SessionInventory.Item?, engine: String?) {
+        guard let item, item.hasAudio else { return }
         let alert = NSAlert()
         alert.messageText = localised(
             "Transcribe \(item.title ?? item.name) again?",
@@ -833,6 +879,44 @@ final class RecordingsWindow: NSObject {
             })
     }
 
+    @objc private func copySummaryClicked() {
+        guard selected != nil, selectedVersion?.isRequest != true,
+              let dir = artifactDirectory, let summary = Self.summary(in: dir) else { return }
+        Self.copy(summary: summary, to: .general)
+        copyResetWorkItem?.cancel()
+        let restoreTitle = localised("Copy summary", "Скопировать саммари")
+        copySummaryButton.title = localised("Copied", "Скопировано")
+        let work = DispatchWorkItem { [weak self] in
+            self?.copySummaryButton.title = restoreTitle
+        }
+        copyResetWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+    }
+
+    /// The summary as written to disk, or nil when there is nothing worth
+    /// copying.
+    static func summary(in dir: URL) -> String? {
+        guard let text = try? String(
+            contentsOf: dir.appendingPathComponent("summary.md"), encoding: .utf8),
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return text
+    }
+
+    /// Puts the summary on the pasteboard twice: as Markdown for chat apps
+    /// and editors, and as uncoloured rich text for apps that paste formatting.
+    static func copy(summary: String, to pasteboard: NSPasteboard) {
+        pasteboard.clearContents()
+        let rendered = NSMutableAttributedString(attributedString: MarkdownPreview.render(summary))
+        rendered.removeAttribute(
+            .foregroundColor, range: NSRange(location: 0, length: rendered.length))
+        let rtf = try? rendered.data(
+            from: NSRange(location: 0, length: rendered.length),
+            documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf])
+        pasteboard.declareTypes(rtf == nil ? [.string] : [.string, .rtf], owner: nil)
+        pasteboard.setString(summary, forType: .string)
+        if let rtf { pasteboard.setData(rtf, forType: .rtf) }
+    }
+
     static func readableTranscript(in dir: URL) -> URL? {
         let file = dir.appendingPathComponent("transcript.md")
         if FileManager.default.fileExists(atPath: file.path) { return file }
@@ -888,7 +972,7 @@ final class RecordingsWindow: NSObject {
         }
 
         NSWorkspace.shared.recycle([item.dir]) { [weak self] _, error in
-            MainActor.assumeIsolated {
+            Task { @MainActor [weak self] in
                 if let error {
                     let failure = NSAlert(error: error)
                     failure.runModal()
@@ -920,9 +1004,32 @@ final class RecordingsWindow: NSObject {
     var onRetranscribe: ((URL) -> Void)?
 }
 
-extension RecordingsWindow: NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
+extension RecordingsWindow: NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate,
+    NSTextViewDelegate, NSTextFieldDelegate {
+    func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+        let url: URL? = switch link {
+        case let value as URL: value
+        case let value as String: URL(string: value)
+        default: nil
+        }
+        guard let url, MarkdownPreview.isSafeLink(url) else { return true }
+        NSWorkspace.shared.open(url)
+        return true
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+        guard let field = notification.object as? NSTextField,
+              field.identifier != nil else { return }
+        // Ignore Return-triggered end editing so `nameEdited` does not run twice.
+        if let movement = notification.userInfo?["NSTextMovement"] as? Int,
+           movement == NSReturnTextMovement {
+            return
+        }
+        nameEdited(field)
+    }
+
     func menuWillOpen(_ menu: NSMenu) {
-        let enabled = selected?.hasAudio == true && !working
+        let enabled = contextMenuItem?.hasAudio == true && !working
         for item in menu.items { item.isEnabled = enabled }
     }
 

@@ -153,7 +153,17 @@ struct ProcessSession: ParsableCommand {
             throw ExitCode(1)
 
         case .transcribe(let clearingFirst):
-            if clearingFirst { PostProcessor.markForRetranscription(dir) }
+            if clearingFirst {
+                guard PostProcessor.markForRetranscription(dir) else {
+                    print("")
+                    if let holder = SessionClaim.holder(dir), holder.isAlive {
+                        print(SessionClaim.Busy(session: dir.lastPathComponent, holder: holder))
+                    } else {
+                        print("Couldn't mark \(dir.lastPathComponent) for re-transcription.")
+                    }
+                    throw ExitCode(1)
+                }
+            }
             print("")
             print("Transcribing from the audio — this takes a while, and prints nothing "
                 + "until it's done.")
@@ -179,7 +189,11 @@ struct ProcessSession: ParsableCommand {
             }
 
         case .finish:
-            let work = try runBlocking { await PostProcessor.finish(dir) }
+            // Somebody typed this about this folder, so what gave up is tried
+            // again: they may well have just fixed the reason it did.
+            let work = try runBlocking {
+                await PostProcessor.finish(dir, retryingFailed: true)
+            }
             StopHook.fireIfOwed(dir)
             if work.isEmpty {
                 // Nothing done has two meanings and only one of them is good
@@ -222,28 +236,28 @@ struct ProcessSession: ParsableCommand {
     private static func logHint(_ dir: URL) -> String {
         "See \(dir.appendingPathComponent("transcribe.log").lastPathComponent) for detail."
     }
+}
 
-    /// ArgumentParser's `run()` is synchronous, and this command is a one-shot
-    /// process whose whole purpose is the async work — so waiting for it is
-    /// the entire job rather than a blocked main thread.
-    private func runBlocking<T: Sendable>(
-        _ work: @escaping @Sendable () async throws -> T
-    ) throws -> T {
-        let semaphore = DispatchSemaphore(value: 0)
-        nonisolated(unsafe) var result: Result<T, Error>?
-        Task {
-            do {
-                result = .success(try await work())
-            } catch {
-                result = .failure(error)
-            }
-            semaphore.signal()
+/// ArgumentParser's `run()` is synchronous, and these commands are one-shot
+/// processes whose whole purpose is the async work — so waiting for it is
+/// the entire job rather than a blocked main thread.
+func runBlocking<T: Sendable>(
+    _ work: @escaping @Sendable () async throws -> T
+) throws -> T {
+    let semaphore = DispatchSemaphore(value: 0)
+    nonisolated(unsafe) var result: Result<T, Error>?
+    Task {
+        do {
+            result = .success(try await work())
+        } catch {
+            result = .failure(error)
         }
-        semaphore.wait()
-        return try result!.get()
+        semaphore.signal()
     }
+    semaphore.wait()
+    return try result!.get()
 }
 
 extension String {
-    var expandingTilde: String { (self as NSString).expandingTildeInPath }
+    var expandingTilde: String { Home.current.expanding(self).path }
 }

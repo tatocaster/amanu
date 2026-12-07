@@ -268,9 +268,11 @@ struct LLMBackend: Sendable {
     static func codexMCPServers() -> [String]? {
         let home = Home.current.variable("CODEX_HOME").map { Home.current.expanding($0) }
             ?? Home.current.url.appendingPathComponent(".codex", isDirectory: true)
-        guard let text = try? String(
-            contentsOf: home.appendingPathComponent("config.toml"), encoding: .utf8)
-        else { return [] }
+        let configFile = home.appendingPathComponent("config.toml")
+        guard FileManager.default.fileExists(atPath: configFile.path) else { return [] }
+        // If a config file exists but cannot be read or decoded, fail closed
+        // (`nil` → `--ignore-user-config`) rather than assuming it has no MCPs.
+        guard let text = try? String(contentsOf: configFile, encoding: .utf8) else { return nil }
         return mcpServerNames(inTOML: text)
     }
 
@@ -278,9 +280,11 @@ struct LLMBackend: Sendable {
     /// shapes TOML allows: `[mcp_servers.name]` (or a subtable of it), a key
     /// under `[mcp_servers]`, and a dotted key at the top level.
     ///
-    /// Not a TOML parser, and it errs one way: a file that mentions
-    /// `mcp_servers` and yields no name here answers nil, which makes codex
-    /// skip the file rather than keep a server this could not see.
+    /// Not a full TOML parser, and it fails closed: any non-comment line that
+    /// mentions `mcp_servers` in a form this reader cannot account for —
+    /// including inline tables, quoted `["mcp_servers".name]`, or profile-scoped
+    /// `[profiles.*.mcp_servers.*]` — returns nil so codex skips the user config
+    /// rather than leaving an unrecognized MCP server enabled.
     static func mcpServerNames(inTOML text: String) -> [String]? {
         let name = #"\s*("([^"]*)"|'([^']*)'|([A-Za-z0-9_-]+))"#
         let header = try! NSRegularExpression(pattern: #"^\s*\[\s*mcp_servers\s*\."# + name)
@@ -298,29 +302,77 @@ struct LLMBackend: Sendable {
             return nil
         }
 
+        func stripComment(_ line: String) -> String {
+            var quote: Character?
+            var escaped = false
+            var out = ""
+            for ch in line {
+                if let active = quote {
+                    out.append(ch)
+                    if active == "\"" && escaped {
+                        escaped = false
+                    } else if active == "\"" && ch == "\\" {
+                        escaped = true
+                    } else if ch == active {
+                        quote = nil
+                    }
+                } else {
+                    if ch == "#" { break }
+                    if ch == "\"" || ch == "'" { quote = ch }
+                    out.append(ch)
+                }
+            }
+            return out
+        }
+
         var names: [String] = []
         var section: String?
+        var inMultilineString = false
         for raw in text.split(whereSeparator: \.isNewline) {
-            let line = String(raw)
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("#") { continue }
-            if trimmed.hasPrefix("[") {
-                section = trimmed
-                if let found = capture(header, in: line) { names.append(found) }
+            let rawLine = String(raw)
+            // Track basic multiline string fences (`"""` / `'''`) so lines
+            // inside strings are never mistaken for TOML headers.
+            let fenceCount = rawLine.components(separatedBy: "\"\"\"").count - 1
+                + rawLine.components(separatedBy: "'''").count - 1
+            if inMultilineString {
+                if fenceCount % 2 == 1 { inMultilineString = false }
                 continue
             }
-            if section == nil, let found = capture(dotted, in: line) {
+            let code = stripComment(rawLine)
+            let trimmed = code.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty { continue }
+            if fenceCount % 2 == 1 { inMultilineString = true }
+
+            if trimmed.hasPrefix("[") {
+                section = trimmed
+                let compact = trimmed.filter { !$0.isWhitespace }
+                if compact == "[mcp_servers]" { continue }
+                if let found = capture(header, in: code) {
+                    names.append(found)
+                    continue
+                }
+                if trimmed.contains("mcp_servers") { return nil }
+                continue
+            }
+            if section == nil, let found = capture(dotted, in: code) {
                 names.append(found)
-            } else if let section,
-                      section.replacingOccurrences(of: " ", with: "") == "[mcp_servers]",
-                      let found = capture(key, in: line) {
-                names.append(found)
+                continue
+            }
+            if let section,
+               section.filter({ !$0.isWhitespace }) == "[mcp_servers]" {
+                if let found = capture(key, in: code) {
+                    names.append(found)
+                    continue
+                }
+                return nil
+            }
+            if code.contains("mcp_servers")
+                && (section == nil || code.contains("{") || code.contains("mcp_servers.")) {
+                return nil
             }
         }
         var seen = Set<String>()
-        names = names.filter { seen.insert($0).inserted }
-        if names.isEmpty, text.contains("mcp_servers") { return nil }
-        return names
+        return names.filter { seen.insert($0).inserted }
     }
 
     private static func isBareTOMLKey(_ name: String) -> Bool {
@@ -396,10 +448,55 @@ struct LLMBackend: Sendable {
         guard result.status == 0 else {
             throw LLMError.exit(
                 Int(result.status),
-                String(decoding: result.stderr.prefix(600), as: UTF8.self)
-                    + String(decoding: result.stdout.suffix(600), as: UTF8.self))
+                failureText(stderr: result.stderr, stdout: result.stdout, input: input))
         }
         return String(decoding: result.stdout, as: UTF8.self)
+    }
+
+    /// What a failed command said about why, for the session log and for the
+    /// checks that decide whether to try again later.
+    ///
+    /// The reason is at the end, not the start: `codex exec` opens stderr with
+    /// a banner and then echoes its whole input — the transcript — before the
+    /// error that ended the run, so the head of its stderr is the one part
+    /// certain not to say what went wrong. Everything up to the end of the
+    /// echo is dropped rather than merely scrolled past, because a meeting
+    /// that talked about a quota must not read as a spent one.
+    static func failureText(stderr: Data, stdout: Data, input: String) -> String {
+        var said = String(decoding: stderr, as: UTF8.self)
+        let lastLine = input.split(separator: "\n").last { !$0.allSatisfy(\.isWhitespace) }
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        if let lastLine, !lastLine.isEmpty {
+            var searchEnd = said.endIndex
+            while let match = said.range(
+                of: lastLine, options: [.literal, .backwards], range: said.startIndex..<searchEnd)
+            {
+                let lineStart = said[..<match.lowerBound].lastIndex(of: "\n")
+                    .map { said.index(after: $0) } ?? said.startIndex
+                let lineEnd = said[match.upperBound...].firstIndex(of: "\n") ?? said.endIndex
+                if said[lineStart..<lineEnd].trimmingCharacters(in: .whitespaces) == lastLine {
+                    said = "[input]" + said[lineEnd...]
+                    break
+                }
+                searchEnd = match.lowerBound
+            }
+        }
+        let parts = [
+            tail(said, limit: 1000),
+            tail(String(decoding: stdout, as: UTF8.self), limit: 400),
+        ]
+        // A line break between the two, so that neither stream's last words
+        // run into the other's first and spell a marker neither said.
+        return parts.filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    /// The last `limit` characters, from the start of a line where one begins
+    /// inside them.
+    private static func tail(_ text: String, limit: Int) -> String {
+        guard text.count > limit else { return text }
+        let end = text.suffix(limit)
+        guard let newline = end.firstIndex(of: "\n") else { return "…" + end }
+        return "…" + end[end.index(after: newline)...]
     }
 
 }
@@ -437,6 +534,21 @@ enum LLMError: Error, CustomStringConvertible {
         return Self.usageLimitMarkers.contains { haystack.contains($0) }
     }
 
+    /// Whether a borrowed CLI has lost its sign-in: an expired OAuth session,
+    /// or a login that was never made on this machine.
+    ///
+    /// Deliberately not transient: a CLI found inside a desktop app and never
+    /// signed in at all would otherwise keep sessions deferred and retried on
+    /// every launch forever. Only the last few lines are read so an MCP
+    /// server's chatter earlier in the run is not mistaken for the CLI's own
+    /// verdict.
+    var isSignedOut: Bool {
+        guard case .exit(_, let output) = self else { return false }
+        let haystack = output.split(separator: "\n").suffix(4).joined(separator: "\n")
+            .lowercased()
+        return Self.signedOutMarkers.contains { haystack.contains($0) }
+    }
+
     /// Whether the same request would plausibly succeed later: no network, a
     /// server that fell over, a local model that isn't running yet.
     ///
@@ -461,6 +573,15 @@ enum LLMError: Error, CustomStringConvertible {
     private static let usageLimitMarkers = [
         "usage limit", "rate limit", "quota", "limit reached", "out of credit",
         "insufficient_quota", "429",
+    ]
+
+    /// What `claude` and `codex` print when they have nobody signed in, using
+    /// phrases specific to the CLI's own sign-in rather than generic strings
+    /// an MCP server might emit.
+    private static let signedOutMarkers = [
+        "please run /login", "run codex login", "not logged in",
+        "oauth session expired", "oauth token expired", "oauth token revoked",
+        "access token could not be refreshed",
     ]
 
     /// What a CLI says when the fault is the network or the far end rather
@@ -506,6 +627,10 @@ enum LLMError: Error, CustomStringConvertible {
 
     static func isUsageLimit(_ error: Error) -> Bool {
         (error as? LLMError)?.isUsageLimit ?? false
+    }
+
+    static func isSignedOut(_ error: Error) -> Bool {
+        (error as? LLMError)?.isSignedOut ?? false
     }
 
     /// Whether the request never reached anybody: no network, a name that

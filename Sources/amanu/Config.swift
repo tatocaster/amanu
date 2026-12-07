@@ -8,7 +8,7 @@ import Foundation
 ///         "enabled": true,
 ///         "engine": "auto",
 ///         "cloud": "assemblyai",
-///         "language": "ru",
+///         "language_mode": "auto",
 ///         "assemblyai": { "api_key_path": "~/.config/amanu/keys/assemblyai" }
 ///       },
 ///       "mic_voice_processing": false,
@@ -123,14 +123,69 @@ enum Config {
         string(.transcriptionModel, in: load())
     }
 
-    /// Two-letter code for the language meetings are *mostly* in, e.g. "ru".
-    ///
-    /// Not a pin. Both engines identify the language themselves; what this
-    /// narrows is the shortlist they choose from, and English is on that
-    /// shortlist whatever this says — see `MeetingLanguages`. nil means no
-    /// expectation at all.
+    /// Whether the far side of a per-track transcript should be diarized
+    /// locally into "them A", "them B" on Apple Silicon.
+    static func transcriptionLocalDiarization() -> Bool {
+        flag(.transcriptionLocalDiarization, in: load())
+    }
+
+    /// The language code retained by the picker. Its meaning is settled once
+    /// by `transcriptionLanguagePolicy`, not independently by every engine.
     static func transcriptionLanguage() -> String? {
         text(.transcriptionLanguage, in: load())
+    }
+
+    static func transcriptionLanguageMode() -> String? {
+        text(.transcriptionLanguageMode, in: load())
+    }
+
+    static func transcriptionLanguagePolicy(for engine: String? = nil) -> TranscriptionLanguagePolicy {
+        transcriptionLanguagePolicy(in: load(), for: engine)
+    }
+
+    static func transcriptionLanguagePolicy(
+        in json: [String: Any]?, for engine: String? = nil
+    ) -> TranscriptionLanguagePolicy {
+        if let raw = value(.transcriptionLanguageMode, in: json), !(raw is String) {
+            return .invalid(
+                localised(
+                    "transcription.language_mode must be auto or fixed.",
+                    "transcription.language_mode должен быть auto или fixed."))
+        }
+        return TranscriptionLanguagePolicy.resolve(
+            mode: text(.transcriptionLanguageMode, in: json),
+            language: text(.transcriptionLanguage, in: json),
+            legacyWhisperLanguage: (engine ?? string(.transcriptionEngine, in: json)) == "whisper"
+                ? text(.legacyWhisperLanguage, in: json) : nil)
+    }
+
+    /// Live transcription takes a prompt, not a final-transcript language
+    /// pin. Keep old prompts unchanged until the shared mode is chosen.
+    static func transcriptionLanguageHint() -> String? {
+        guard transcriptionLanguageMode() != nil else { return transcriptionLanguage() }
+        switch transcriptionLanguagePolicy() {
+        case .fixed(let code): return code
+        case .automatic, .invalid: return nil
+        case .legacy(let primary): return primary
+        }
+    }
+
+    /// A single atomic decision: explicit auto must stay on disk, otherwise
+    /// removing its key would restore a legacy language expectation.
+    @discardableResult
+    static func setTranscriptionLanguage(mode: String, language: String?) -> Bool {
+        guard ["auto", "fixed"].contains(mode) else { return false }
+        let code = language?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return update(changes: [
+            (.transcriptionLanguageMode, mode),
+            (.transcriptionLanguage, code?.isEmpty == false ? code : nil),
+            (.legacyWhisperLanguage, nil),
+        ])
+    }
+
+    /// Opt-in because a detector can discard very quiet speech as silence.
+    static func whisperVAD() -> Bool {
+        flag(.whisperVAD, in: load())
     }
 
     /// Whether a meeting should feed the optional local streaming model while
@@ -400,6 +455,10 @@ enum Config {
     /// actually doing.
     static func useCalendar() -> Bool {
         flag(.calendar, in: load())
+    }
+
+    static func excludedCalendarIDs() -> Set<String> {
+        Set(list(.excludedCalendarIDs, in: load()) ?? [])
     }
 
     /// Show amanu in the Dock (and in ⌘-Tab) rather than running as a
@@ -751,43 +810,52 @@ enum Config {
     /// only account of the settings any of them trusts anyway.
     static let didChange = Notification.Name("amanu.config.didChange")
 
+    /// Serializes read-modify-write updates to `config.json` within this
+    /// process so concurrent UI and background updates cannot clobber each other.
+    private static let updateLock = NSLock()
+
     @discardableResult
     static func update(path: [String], value: Any?) -> Bool {
-        guard let first = path.first else { return false }
+        guard !path.isEmpty else { return false }
         // The writing half of `Key`: a setting nothing reads, written by a
         // window, is a setting that silently does nothing.
-        assert(Key(rawValue: path.joined(separator: ".")) != nil,
-               "\(path.joined(separator: ".")) is not a Config.Key")
-        var json: [String: Any]
-        switch file() {
-        case .absent:
-            json = [:]
-        case .parsed(let parsed):
-            json = parsed
-        case .unreadable(let reason):
-            // Writing now would mean writing the defaults plus this one key
-            // over everything the person has in there. The file is theirs to
-            // fix; until then nothing changes it.
-            FileHandle.standardError.write(Data(
-                ("not changing \(Self.path.path): it can't be read (\(reason)), and "
-                    + "writing it now would replace everything in it\n").utf8
-            ))
+        guard let key = Key(rawValue: path.joined(separator: ".")) else {
+            assertionFailure("\(path.joined(separator: ".")) is not a Config.Key")
             return false
         }
+        return update(changes: [(key, value)])
+    }
 
-        if path.count == 1 {
-            if let value { json[first] = value } else { json.removeValue(forKey: first) }
-        } else {
-            var nested = json[first] as? [String: Any] ?? [:]
-            nested = updated(nested, path: Array(path.dropFirst()), value: value)
-            if nested.isEmpty { json.removeValue(forKey: first) } else { json[first] = nested }
+    private static func update(changes: [(Key, Any?)]) -> Bool {
+        let result: WriteResult = updateLock.withLock {
+            var json: [String: Any]
+            switch file() {
+            case .absent:
+                json = [:]
+            case .parsed(let parsed):
+                json = parsed
+            case .unreadable(let reason):
+                // Writing now would mean writing the defaults plus this one key
+                // over everything the person has in there. The file is theirs to
+                // fix; until then nothing changes it.
+                FileHandle.standardError.write(Data(
+                    ("not changing \(Self.path.path): it can't be read (\(reason)), and "
+                        + "writing it now would replace everything in it\n").utf8
+                ))
+                return .failed
+            }
+
+            for (key, value) in changes {
+                json = updated(json, path: key.path, value: value)
+            }
+            return write(json)
         }
-        switch write(json) {
+        switch result {
         case .failed: return false
         case .unchanged: return true
         case .written:
             NotificationCenter.default.post(name: didChange, object: nil)
-            Analytics.settingChanged(path: path, value: value)
+            for (key, value) in changes { Analytics.settingChanged(path: key.path, value: value) }
             return true
         }
     }
@@ -832,10 +900,31 @@ enum Config {
         // produce identical bytes rather than a diff in key order.
         if let current = try? Data(contentsOf: path), current == data { return .unchanged }
         do {
+            let dir = path.deletingLastPathComponent()
             try FileManager.default.createDirectory(
-                at: path.deletingLastPathComponent(), withIntermediateDirectories: true
+                at: dir, withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
             )
-            try data.write(to: path, options: .atomic)
+            // Write via a 0600 temp file and atomic rename because `config.json`
+            // may hold inline API keys.
+            let temp = dir.appendingPathComponent(".config.\(UUID().uuidString).tmp")
+            let fd = open(temp.path, O_WRONLY | O_CREAT | O_EXCL, S_IRUSR | S_IWUSR)
+            guard fd >= 0 else {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+            }
+            do {
+                let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+                try handle.write(contentsOf: data)
+                try handle.close()
+            } catch {
+                try? FileManager.default.removeItem(at: temp)
+                throw error
+            }
+            guard rename(temp.path, path.path) == 0 else {
+                let err = errno
+                try? FileManager.default.removeItem(at: temp)
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(err))
+            }
             return .written
         } catch {
             FileHandle.standardError.write(Data(

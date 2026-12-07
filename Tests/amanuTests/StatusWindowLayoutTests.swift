@@ -18,6 +18,47 @@ import Testing
 /// which is only one of the ways it has gone wrong.
 @Suite(.serialized)
 struct StatusWindowLayoutTests {
+    @Test("The track meters stay visible and say Off whenever capture is paused or idle", .speaking(.english))
+    @MainActor
+    func recordingMetersFollowTheSession() throws {
+        _ = NSApplication.shared
+        let window = StatusWindow()
+        let panel = try #require(window.view?.window)
+        let meters = try #require(window.rowsView.views.first {
+            $0.identifier?.rawValue == "recording-audio-meters"
+        })
+        let idleHeight = panel.frame.height
+
+        func expectOff() {
+            #expect(!meters.isHidden)
+            #expect((meters.accessibilityValue() as? String) == "Microphone Off, Other side Off")
+        }
+
+        expectOff()
+        window.update(state: .recording, elapsed: "0:01")
+        #expect(!meters.isHidden)
+        #expect(panel.frame.height == idleHeight)
+        #expect((meters.accessibilityValue() as? String)?.contains("dBFS") == true)
+        window.updateAudioLevels(mic: 0.5, system: 0.1)
+        let activeLevels = try #require(meters.accessibilityValue() as? String)
+        #expect(activeLevels.contains("-6"))
+        #expect(activeLevels.contains("-20"))
+
+        window.update(state: .paused, elapsed: "0:02")
+        window.updateAudioLevels(mic: 1, system: 1)
+        expectOff()
+        #expect(panel.frame.height == idleHeight)
+
+        window.update(state: .recording, elapsed: "0:02")
+        let resumedLevels = try #require(meters.accessibilityValue() as? String)
+        #expect(!resumedLevels.contains("-6"))
+        #expect(resumedLevels.contains("dBFS"))
+
+        window.update(state: .idle, elapsed: nil)
+        expectOff()
+        #expect(panel.frame.height == idleHeight)
+    }
+
     @Test("Live speaker labels use the adaptive label colour", .speaking(.english))
     @MainActor
     func liveSpeakerLabelsFollowTheAppearance() throws {
