@@ -37,6 +37,9 @@ public sealed class ProcessingContractTests
     [InlineData("auto", true, true, "assemblyai", "parakeet")]
     [InlineData("auto", false, true, null, "parakeet")]
     [InlineData("auto", true, false, "assemblyai", null)]
+    [InlineData("georgian", true, true, null, "georgian")]
+    [InlineData("gigaam", true, true, null, "parakeet")]
+    [InlineData("gigaam", true, false, null, null)]
     public void A_named_engine_never_falls_back_and_a_local_one_never_uploads(
         string engine, bool hasKey, bool modelReady, string? cloud, string? local)
     {
@@ -44,6 +47,17 @@ public sealed class ProcessingContractTests
         Assert.Equal(cloud, plan.Cloud);
         Assert.Equal(local, plan.Local);
         Assert.Equal(cloud is null && local is null, plan.Missing is not null);
+    }
+
+    [Fact]
+    public void A_retired_local_engine_falls_back_locally_and_never_uploads()
+    {
+        var plan = EngineResolver.Plan("gigaam", "assemblyai", "whisper", _ => true, _ => true);
+        Assert.Null(plan.Cloud);
+        Assert.Equal("whisper", plan.Local);
+
+        var auto = EngineResolver.Plan("auto", "assemblyai", "gigaam", _ => false, model => model == "parakeet");
+        Assert.Equal("parakeet", auto.Local);
     }
 
     [Fact]
@@ -166,7 +180,8 @@ public sealed class ProcessingContractTests
     public void ModelCatalog_pins_verified_local_models()
     {
         Assert.Equal("parakeet-tdt-0.6b-v3-Q8_0.gguf", ModelCatalog.Models["parakeet"].FileName);
-        Assert.Equal("gigaam-v3-ctc-Q8_0.gguf", ModelCatalog.Models["gigaam"].FileName);
+        Assert.Equal("georgian-nemo-Q8_0.gguf", ModelCatalog.Models["georgian"].FileName);
+        Assert.False(ModelCatalog.Models.ContainsKey("gigaam"));
         Assert.Equal("whisper-large-v3-turbo-Q8_0.gguf", ModelCatalog.Models["whisper"].FileName);
     }
 

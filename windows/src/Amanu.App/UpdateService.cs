@@ -27,7 +27,8 @@ public static class UpdateService
     private static UpdateInfo? pending;
 
     private static UpdateManager Manager => manager ??= new UpdateManager(
-        new GithubSource("https://github.com/gsamat/amanu", accessToken: null, prerelease: false),
+        // This fork's own releases: upstream's would bring GigaAM and analytics back.
+        new GithubSource("https://github.com/tatocaster/amanu", accessToken: null, prerelease: false),
         new UpdateOptions { ExplicitChannel = "stable" });
 
     public static async Task<UpdateResult> CheckAsync(Func<bool> busy, bool interactive, CancellationToken cancellationToken)

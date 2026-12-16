@@ -15,6 +15,21 @@ The original [design](https://github.com/gsamat/amanu/blob/windows-v0.6.6/docs/s
 architecture decisions; its beta distribution gates describe the original
 plan, rather than the current signed release.
 
+## In this fork
+
+This branch differs from upstream's 0.6.6 in three ways, matching the macOS
+`georgian-engine` branch:
+
+- The local engine `georgian` replaces GigaAM. It transcribes Georgian only,
+  downloads about 135 MB, and runs on the bundled transcribe.cpp CLI in
+  20-second pieces. The model is EchoesML/Georgian-NeMo, converted to GGUF by
+  LeonardoDaviti/Georgian-NeMo-GGUF with EchoesML's permission, and is released
+  for research and educational purposes only. A config that still says
+  `gigaam` falls back to the local engine, never to a cloud upload.
+- Usage statistics are off for good: there is no switch, nothing is sent, and
+  an old installation identifier is deleted at launch.
+- The app updates itself from this fork's GitHub releases, not upstream's.
+
 ## Get the source
 
 Windows currently has a separate development branch. The repository's default

@@ -15,6 +15,7 @@ public readonly record struct SetupChoice(bool Cloud, bool Local, string Provide
 
     public static SetupChoice Read(bool enabled, string engine, string cloudProvider, string localEngine)
     {
+        engine = TranscriptionSettings.ResolvingRetired(engine, localEngine);
         var namedCloud = TranscriptionSettings.CloudEngines.Contains(engine);
         var namedLocal = TranscriptionSettings.LocalEngines.Contains(engine);
         var provider = namedCloud ? engine

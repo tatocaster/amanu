@@ -49,6 +49,9 @@ public sealed class AnalyticsService : IAsyncDisposable
         {
             pending.Clear();
             File.Delete(pendingPath);
+            // Analytics is removed in this fork, so an identifier left by an
+            // earlier install is deleted rather than kept for nothing.
+            File.Delete(identityPath);
             return;
         }
         if (timer is not null || Interlocked.Exchange(ref starting, 1) == 1) return;

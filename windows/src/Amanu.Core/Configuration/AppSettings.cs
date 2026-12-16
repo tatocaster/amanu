@@ -26,8 +26,13 @@ public sealed class AppSettings
     [JsonPropertyName("keep_audio")]
     public bool KeepAudio { get; set; }
 
-    [JsonPropertyName("analytics")]
-    public bool Analytics { get; set; } = true;
+    /// <summary>
+    /// Always off: analytics is removed in this fork. The property stays, and
+    /// ignores what is written to it, so upstream's code and tests keep compiling
+    /// and merges stay quiet; it is never read from or written to config.json.
+    /// </summary>
+    [JsonIgnore]
+    public bool Analytics { get => false; set { } }
 
     [JsonPropertyName("interface_language")]
     public string InterfaceLanguage { get; set; } = "auto";
@@ -169,8 +174,17 @@ public sealed class AutoRecordSettings
 public sealed class TranscriptionSettings
 {
     public static readonly IReadOnlyList<string> CloudEngines = ["assemblyai", "openai", "elevenlabs"];
-    public static readonly IReadOnlyList<string> LocalEngines = ["parakeet", "whisper", "gigaam"];
+    public static readonly IReadOnlyList<string> LocalEngines = ["parakeet", "whisper", "georgian"];
     public static readonly IReadOnlyList<string> LocalDevices = ["auto", "cpu"];
+
+    /// <summary>
+    /// GigaAM was a local engine, and a config that chose it chose to keep audio
+    /// on this computer. An id nobody recognises is read as <c>auto</c>, which
+    /// uploads whenever a key exists, so a retired local choice must land on the
+    /// local fallback instead. Not on georgian: someone who picked GigaAM speaks Russian.
+    /// </summary>
+    public static string ResolvingRetired(string engine, string localEngine) =>
+        engine == "gigaam" ? (LocalEngines.Contains(localEngine) ? localEngine : "parakeet") : engine;
 
     [JsonPropertyName("enabled")]
     public bool Enabled { get; set; } = true;

@@ -565,7 +565,7 @@ public sealed class AmanuRuntime : IAsyncDisposable
     private static string AnalyticsAsset(string item) => item.ToLowerInvariant() switch
     {
         "model parakeet" => "parakeet-v3",
-        "model gigaam" => "gigaam-v3",
+        "model georgian" => "georgian-nemo-q8_0",
         "model whisper" => "whisper-large-v3-turbo",
         "model nemotron-live" => "nemotron-live",
         _ => "runtime",

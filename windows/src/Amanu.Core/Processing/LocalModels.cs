@@ -21,11 +21,13 @@ public static class ModelCatalog
                 "5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7",
                 739_508_576,
                 "parakeet-tdt-0.6b-v3-Q8_0.gguf"),
-            ["gigaam"] = new(
-                "https://huggingface.co/handy-computer/gigaam-v3-ctc-gguf/resolve/53ac479633748119e11b049cf28bc801f0440f10/gigaam-v3-ctc-Q8_0.gguf",
-                "71e5c82890e9e243a6bd7575f129f5d1bd2c3ca3ae79aab75cfb1a6934c6a62b",
-                271_803_328,
-                "gigaam-v3-ctc-Q8_0.gguf"),
+            // EchoesML/Georgian-NeMo, converted to GGUF by LeonardoDaviti, pinned to
+            // the revision and quantisation the macOS engine was tested with.
+            ["georgian"] = new(
+                "https://huggingface.co/LeonardoDaviti/Georgian-NeMo-GGUF/resolve/deb86504b4e4374429442046fc598be035674e82/georgian-nemo-Q8_0.gguf",
+                "5e43433e5ac6933bafcc191a5d518cfe50c66e33d205f29fcc491bfc4fe49625",
+                135_383_168,
+                "georgian-nemo-Q8_0.gguf"),
             ["whisper"] = new(
                 "https://huggingface.co/handy-computer/whisper-large-v3-turbo-gguf/resolve/a07a5c1b3f8a52c213fa1b891f1f1d71052e8244/whisper-large-v3-turbo-Q8_0.gguf",
                 "b2e30cc286bc9f3aba4db9099fc7403543497c05ce7100d0d83091ddfd25a183",

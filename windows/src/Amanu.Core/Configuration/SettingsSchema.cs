@@ -157,8 +157,8 @@ public static class SettingsSchema
                 SettingKind.Choice, Options: TranscriptionSettings.CloudEngines, AskedInSetup: true),
             new("transcription.local_engine",
                 T("Local engine", "Локальный движок"),
-                T("Which private model auto uses when the cloud is unavailable.",
-                  "Какую локальную модель auto использует, когда облако недоступно."),
+                T("Which private model auto uses when the cloud is unavailable. georgian transcribes Georgian only.",
+                  "Какую локальную модель auto использует, когда облако недоступно. georgian расшифровывает только грузинский."),
                 SettingKind.Choice, Options: TranscriptionSettings.LocalEngines, AskedInSetup: true),
             new("transcription.local_device",
                 T("Local model device", "Где работает локальная модель"),
@@ -291,14 +291,6 @@ public static class SettingsSchema
                 SettingKind.Command, DescribedAs: T("nothing", "ничего")),
         ]),
 
-        new(T("Statistics", "Статистика"),
-        [
-            new("analytics",
-                T("Send usage statistics", "Отправлять статистику об использовании"),
-                T("Feature usage with a random installation identifier; no meeting content.",
-                  "Использование функций со случайным идентификатором установки; без содержимого встреч."),
-                SettingKind.Toggle, AskedInSetup: true),
-        ]),
     ];
 
     /// <summary><see cref="Sections"/> minus what setup already asks; an emptied section goes with it.</summary>

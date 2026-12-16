@@ -93,8 +93,11 @@ internal static class Http
 /// <summary>transcribe.cpp on this computer, one call per track: mic is "me", the call is "them".</summary>
 public sealed class LocalTranscriptionEngine(ModelManager models, string model, string? languagePin, string localDevice = LocalComputeBackend.Automatic) : ITranscriptionEngine
 {
-    /// <summary>The macOS GigaAMEngine's chunk.</summary>
-    private const int GigaAmChunkSeconds = 20;
+    /// <summary>
+    /// The macOS GeorgianEngine's chunk. Not a limit of the model: it is the
+    /// chunking the engine was written and tested with.
+    /// </summary>
+    private const int GeorgianChunkSeconds = 20;
 
     public string Name => model;
 
@@ -177,9 +180,9 @@ public sealed class LocalTranscriptionEngine(ModelManager models, string model, 
                     Speaker = SpeakerLabels.Raw(side, ""),
                 }).Concat(fallback).OrderBy(segment => segment.StartMs).ToArray();
             }
-            // GigaAM hears twenty seconds at a time; Whisper finds its own segments.
-            IReadOnlyList<(string Path, long StartMs, long EndMs)> pieces = model == "gigaam"
-                ? AudioPreprocessor.Split(wave, temp, GigaAmChunkSeconds)
+            // Georgian hears twenty seconds at a time; Whisper finds its own segments.
+            IReadOnlyList<(string Path, long StartMs, long EndMs)> pieces = model == "georgian"
+                ? AudioPreprocessor.Split(wave, temp, GeorgianChunkSeconds)
                 : [(wave, 0L, 0L)];
             var batch = Path.Combine(temp, "batch.txt");
             await File.WriteAllLinesAsync(batch, pieces.Select(piece => piece.Path), cancellationToken).ConfigureAwait(false);
@@ -190,7 +193,7 @@ public sealed class LocalTranscriptionEngine(ModelManager models, string model, 
                 if (!string.IsNullOrWhiteSpace(languagePin)) arguments.AddRange(["--language", languagePin]);
                 return arguments;
             }, cancellationToken).ConfigureAwait(false);
-            if (model == "gigaam")
+            if (model == "georgian")
             {
                 // One segment per piece, as on the Mac: the piece's span, its text.
                 var byFile = LocalCliResultParser.ParseAll(output)

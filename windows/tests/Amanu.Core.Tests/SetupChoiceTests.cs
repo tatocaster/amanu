@@ -18,6 +18,7 @@ public sealed class SetupChoiceTests
 
     [Theory]
     [InlineData(true, "assemblyai", true, false)]
+    [InlineData(true, "georgian", false, true)]
     [InlineData(true, "gigaam", false, true)]
     [InlineData(true, "auto", true, true)]
     [InlineData(true, "something-else", true, true)]
@@ -32,8 +33,16 @@ public sealed class SetupChoiceTests
     [Fact]
     public void A_named_engine_is_also_the_card_that_is_selected()
     {
-        var choice = SetupChoice.Read(true, "gigaam", "openai", "parakeet");
-        Assert.Equal("gigaam", choice.LocalEngine);
+        var choice = SetupChoice.Read(true, "georgian", "openai", "parakeet");
+        Assert.Equal("georgian", choice.LocalEngine);
         Assert.Equal("openai", choice.Provider);
+    }
+
+    [Fact]
+    public void A_retired_engine_selects_the_local_fallback_card()
+    {
+        var choice = SetupChoice.Read(true, "gigaam", "openai", "whisper");
+        Assert.Equal("whisper", choice.LocalEngine);
+        Assert.Equal("whisper", choice.Engine);
     }
 }

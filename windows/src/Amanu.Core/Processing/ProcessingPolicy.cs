@@ -28,6 +28,8 @@ public static class EngineResolver
         Func<string, bool> hasKey,
         Func<string, bool> localReady)
     {
+        engine = TranscriptionSettings.ResolvingRetired(engine, localEngine);
+        localEngine = TranscriptionSettings.ResolvingRetired(localEngine, "parakeet");
         if (TranscriptionSettings.CloudEngines.Contains(engine))
             return hasKey(engine) ? new(engine, null, null) : new(null, null, MissingKey(engine));
         if (TranscriptionSettings.LocalEngines.Contains(engine))
@@ -49,7 +51,7 @@ public static class EngineResolver
         "elevenlabs" => "ElevenLabs",
         "parakeet" => "Parakeet v3",
         "whisper" => "Whisper large-v3-turbo",
-        "gigaam" => "GigaAM v3",
+        "georgian" => "Georgian",
         _ => engine,
     };
 

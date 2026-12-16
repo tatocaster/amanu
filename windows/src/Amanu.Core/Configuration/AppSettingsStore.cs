@@ -75,6 +75,7 @@ public sealed class AppSettingsStore(string configPath, string homeDirectory)
         if (root is not JsonObject document)
             return Unreadable(T("the top level is not an object", "верхний уровень — не объект"), lastGood);
 
+        ReplaceRetiredEngines(document);
         var problems = RemoveUnusableValues(document);
         AppSettings settings;
         try
@@ -129,6 +130,20 @@ public sealed class AppSettingsStore(string configPath, string homeDirectory)
         exception.LineNumber is { } line
             ? T($"line {line + 1}", $"строка {line + 1}") + (exception.BytePositionInLine is { } column ? T($", column {column + 1}", $", позиция {column + 1}") : "")
             : exception.Message;
+
+    /// <summary>
+    /// Rewrites a retired engine before the check below would take it out: taken
+    /// out, <c>transcription.engine</c> would become <c>auto</c>, which uploads,
+    /// when the person had chosen to keep audio on this computer.
+    /// </summary>
+    private static void ReplaceRetiredEngines(JsonObject document)
+    {
+        if (document["transcription"] is not JsonObject transcription) return;
+        var local = transcription["local_engine"] is JsonValue localValue && localValue.TryGetValue<string>(out var named) ? named : null;
+        if (local == "gigaam") transcription["local_engine"] = local = "parakeet";
+        if (transcription["engine"] is JsonValue engineValue && engineValue.TryGetValue<string>(out var engine) && engine == "gigaam")
+            transcription["engine"] = TranscriptionSettings.ResolvingRetired(engine, local ?? "parakeet");
+    }
 
     /// <summary>
     /// Takes out every value of the wrong kind — <c>"enabled": "false"</c>, a

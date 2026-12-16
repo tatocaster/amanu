@@ -58,6 +58,37 @@ public sealed class AppSettingsStoreTests
     }
 
     [Fact]
+    public void Analytics_stays_off_whatever_the_file_says()
+    {
+        using var temporary = new TemporaryDirectory();
+        var configPath = Path.Combine(temporary.Path, "config.json");
+        File.WriteAllText(configPath, """{ "analytics": true }""");
+
+        var load = new AppSettingsStore(configPath, Documents).Load();
+
+        Assert.Empty(load.Problems);
+        Assert.False(load.Settings.Analytics);
+    }
+
+    [Theory]
+    [InlineData("gigaam", "whisper", "whisper", "whisper")]
+    [InlineData("gigaam", "gigaam", "parakeet", "parakeet")]
+    [InlineData("auto", "gigaam", "auto", "parakeet")]
+    public void A_retired_engine_loads_as_the_local_fallback_rather_than_auto(
+        string engine, string localEngine, string expectedEngine, string expectedLocal)
+    {
+        using var temporary = new TemporaryDirectory();
+        var configPath = Path.Combine(temporary.Path, "config.json");
+        File.WriteAllText(configPath, $$"""{ "transcription": { "engine": "{{engine}}", "local_engine": "{{localEngine}}" } }""");
+
+        var load = new AppSettingsStore(configPath, Documents).Load();
+
+        Assert.Empty(load.Problems);
+        Assert.Equal(expectedEngine, load.Settings.Transcription.Engine);
+        Assert.Equal(expectedLocal, load.Settings.Transcription.LocalEngine);
+    }
+
+    [Fact]
     public void Saving_over_an_unreadable_file_is_refused()
     {
         using var temporary = new TemporaryDirectory();
