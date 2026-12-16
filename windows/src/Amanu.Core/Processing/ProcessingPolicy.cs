@@ -34,6 +34,10 @@ public static class EngineResolver
             return hasKey(engine) ? new(engine, null, null) : new(null, null, MissingKey(engine));
         if (TranscriptionSettings.LocalEngines.Contains(engine))
             return localReady(engine) ? new(null, engine, null) : new(null, null, MissingModel(engine));
+        if (TranscriptionSettings.SideloadedEngines.Contains(engine))
+            return localReady(engine) ? new(null, engine, null) : new(null, null, MissingSideloaded(engine));
+        // The fallback is a setting, and only the models Settings offers can be one.
+        if (!TranscriptionSettings.LocalEngines.Contains(localEngine)) localEngine = "parakeet";
 
         var cloud = hasKey(cloudProvider) ? cloudProvider : null;
         var local = localReady(localEngine) ? localEngine : null;
@@ -52,12 +56,25 @@ public static class EngineResolver
         "parakeet" => "Parakeet v3",
         "whisper" => "Whisper large-v3-turbo",
         "georgian" => "Georgian",
+        "georgian-fc" => "Georgian (ka-fastconformer)",
         _ => engine,
     };
 
     private static string MissingKey(string engine) => Localization.Localized.T(
         $"{DisplayName(engine)} needs a key — add it in Settings.",
         $"Для {DisplayName(engine)} нужен ключ — добавьте его в настройках.");
+
+    /// <summary>
+    /// What to do about a sideloaded model that is not there. Nothing in Settings
+    /// can fetch it, so the message has to carry the folder itself.
+    /// </summary>
+    public static string MissingSideloaded(string engine)
+    {
+        var file = ModelCatalog.Models[engine].FileName;
+        return Localization.Localized.T(
+            $@"{DisplayName(engine)} isn't installed. Put {file} in %LOCALAPPDATA%\Amanu Data\models.",
+            $@"{DisplayName(engine)} не установлена. Положите {file} в %LOCALAPPDATA%\Amanu Data\models.");
+    }
 
     private static string MissingModel(string engine) => Localization.Localized.T(
         $"{DisplayName(engine)} isn't downloaded — download it in Settings.",

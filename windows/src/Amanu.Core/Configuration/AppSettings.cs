@@ -178,6 +178,13 @@ public sealed class TranscriptionSettings
     public static readonly IReadOnlyList<string> LocalDevices = ["auto", "cpu"];
 
     /// <summary>
+    /// Models placed in the models folder by hand. They run only when named for
+    /// one recording, and stay out of <see cref="LocalEngines"/> so that no
+    /// setting can choose a model that may not be on this computer.
+    /// </summary>
+    public static readonly IReadOnlyList<string> SideloadedEngines = ["georgian-fc"];
+
+    /// <summary>
     /// GigaAM was a local engine, and a config that chose it chose to keep audio
     /// on this computer. An id nobody recognises is read as <c>auto</c>, which
     /// uploads whenever a key exists, so a retired local choice must land on the

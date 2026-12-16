@@ -381,6 +381,8 @@ internal sealed class RecordingsWindow : Window
         void Add(string text, string? engine, bool enabled, string? why = null)
         {
             var item = new MenuItem { Header = text, IsEnabled = enabled, ToolTip = why };
+            // A greyed entry's tooltip is the only place that says why it is greyed.
+            ToolTipService.SetShowOnDisabled(item, true);
             item.Click += async (_, _) =>
             {
                 try
@@ -413,6 +415,13 @@ internal sealed class RecordingsWindow : Window
             var ready = runtime.IsLocalModelReady(engine);
             Add(EngineResolver.DisplayName(engine) + T(" — on this computer", " — на этом компьютере"), engine, ready,
                 ready ? null : T("Download the model in Settings first.", "Сначала скачайте модель в настройках."));
+        }
+        // Sideloaded models are offered here and nowhere else: for one recording, by name.
+        foreach (var engine in TranscriptionSettings.SideloadedEngines)
+        {
+            var ready = runtime.IsLocalModelReady(engine);
+            Add(EngineResolver.DisplayName(engine) + T(" — on this computer", " — на этом компьютере"), engine, ready,
+                ready ? null : EngineResolver.MissingSideloaded(engine));
         }
         _ = settings;
         menu.IsOpen = true;

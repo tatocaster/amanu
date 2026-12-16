@@ -4,7 +4,14 @@ using System.Text.RegularExpressions;
 
 namespace Amanu.Core.Processing;
 
-public sealed record DownloadArtifact(string Url, string Sha256, long Size, string FileName);
+public sealed record DownloadArtifact(string Url, string Sha256, long Size, string FileName)
+{
+    /// <summary>
+    /// A model with no address is one its user puts in the models folder by
+    /// hand: there is nothing to fetch and no published file to verify against.
+    /// </summary>
+    public bool Sideloaded => Url.Length == 0;
+}
 
 public static class ModelCatalog
 {
@@ -28,6 +35,10 @@ public static class ModelCatalog
                 "5e43433e5ac6933bafcc191a5d518cfe50c66e33d205f29fcc491bfc4fe49625",
                 135_383_168,
                 "georgian-nemo-Q8_0.gguf"),
+            // lukab/ka-fastconformer, converted to GGUF on the machine that tests
+            // it. It is here to be compared against georgian on the same recording
+            // and is published nowhere, so it has no address, hash or size.
+            ["georgian-fc"] = new("", "", 0, "ka-fastconformer-Q8_0.gguf"),
             ["whisper"] = new(
                 "https://huggingface.co/handy-computer/whisper-large-v3-turbo-gguf/resolve/a07a5c1b3f8a52c213fa1b891f1f1d71052e8244/whisper-large-v3-turbo-Q8_0.gguf",
                 "b2e30cc286bc9f3aba4db9099fc7403543497c05ce7100d0d83091ddfd25a183",

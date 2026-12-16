@@ -24,10 +24,10 @@ public static class AnalyticsPolicy
     private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> Choices =
         new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
         {
-            ["engine"] = Set("auto", "parakeet", "georgian", "whisper", "openai", "assemblyai", "elevenlabs"),
-            ["from_engine"] = Set("auto", "parakeet", "georgian", "whisper", "openai", "assemblyai", "elevenlabs"),
-            ["to_engine"] = Set("auto", "parakeet", "georgian", "whisper", "openai", "assemblyai", "elevenlabs"),
-            ["transcription_engine"] = Set("auto", "parakeet", "georgian", "whisper", "openai", "assemblyai", "elevenlabs"),
+            ["engine"] = Set("auto", "parakeet", "georgian", "georgian-fc", "whisper", "openai", "assemblyai", "elevenlabs"),
+            ["from_engine"] = Set("auto", "parakeet", "georgian", "georgian-fc", "whisper", "openai", "assemblyai", "elevenlabs"),
+            ["to_engine"] = Set("auto", "parakeet", "georgian", "georgian-fc", "whisper", "openai", "assemblyai", "elevenlabs"),
+            ["transcription_engine"] = Set("auto", "parakeet", "georgian", "georgian-fc", "whisper", "openai", "assemblyai", "elevenlabs"),
             ["backend"] = Set("auto", "claude-cli", "anthropic-api", "codex-cli", "openai-api", "ollama", "none"),
             ["summary_backend"] = Set("auto", "claude-cli", "anthropic-api", "codex-cli", "openai-api", "ollama", "none"),
             ["speaker_names_backend"] = Set("summary", "auto", "claude-cli", "anthropic-api", "codex-cli", "openai-api", "ollama", "none"),
@@ -37,7 +37,7 @@ public static class AnalyticsPolicy
             ["outcome"] = Set("deferred", "gave_up"),
             ["artifact"] = Set("recordings_window", "recordings_root", "session_folder"),
             ["asset"] = Set("runtime", "parakeet-v3", "georgian-nemo-q8_0", "whisper-large-v3-turbo"),
-            ["model"] = Set("default", "universal-3-pro", "scribe_v2", "gpt-4o-transcribe-diarize", "parakeet-v3", "georgian-nemo-q8_0", "whisper-large-v3-turbo", "gpt-5", "claude-opus-5", "qwen3:8b", "custom", "custom-local", "unknown"),
+            ["model"] = Set("default", "universal-3-pro", "scribe_v2", "gpt-4o-transcribe-diarize", "parakeet-v3", "georgian-nemo-q8_0", "ka-fastconformer-q8_0", "whisper-large-v3-turbo", "gpt-5", "claude-opus-5", "qwen3:8b", "custom", "custom-local", "unknown"),
             ["surface"] = Set("app", "cli"),
             ["duration_bucket"] = Set("under_5m", "5_15m", "15_30m", "30_60m", "1_2h", "over_2h"),
             ["interface_language"] = Set("auto", "en", "ru"),

@@ -99,6 +99,12 @@ public sealed class LocalTranscriptionEngine(ModelManager models, string model, 
     /// </summary>
     private const int GeorgianChunkSeconds = 20;
 
+    /// <summary>
+    /// Both Georgian models hear the same pieces, so that two transcripts of one
+    /// recording differ by the model alone.
+    /// </summary>
+    private bool HearsInPieces => model is "georgian" or "georgian-fc";
+
     public string Name => model;
 
     public async Task<TranscriptDocument> TranscribeAsync(SessionAudio audio, CancellationToken cancellationToken)
@@ -181,7 +187,7 @@ public sealed class LocalTranscriptionEngine(ModelManager models, string model, 
                 }).Concat(fallback).OrderBy(segment => segment.StartMs).ToArray();
             }
             // Georgian hears twenty seconds at a time; Whisper finds its own segments.
-            IReadOnlyList<(string Path, long StartMs, long EndMs)> pieces = model == "georgian"
+            IReadOnlyList<(string Path, long StartMs, long EndMs)> pieces = HearsInPieces
                 ? AudioPreprocessor.Split(wave, temp, GeorgianChunkSeconds)
                 : [(wave, 0L, 0L)];
             var batch = Path.Combine(temp, "batch.txt");
@@ -193,7 +199,7 @@ public sealed class LocalTranscriptionEngine(ModelManager models, string model, 
                 if (!string.IsNullOrWhiteSpace(languagePin)) arguments.AddRange(["--language", languagePin]);
                 return arguments;
             }, cancellationToken).ConfigureAwait(false);
-            if (model == "georgian")
+            if (HearsInPieces)
             {
                 // One segment per piece, as on the Mac: the piece's span, its text.
                 var byFile = LocalCliResultParser.ParseAll(output)

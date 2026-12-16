@@ -17,7 +17,7 @@ plan, rather than the current signed release.
 
 ## In this fork
 
-This branch differs from upstream's 0.6.6 in three ways, matching the macOS
+This branch differs from upstream's 0.6.6 in four ways, matching the macOS
 `georgian-engine` branch:
 
 - The local engine `georgian` replaces GigaAM. It transcribes Georgian only,
@@ -26,6 +26,13 @@ This branch differs from upstream's 0.6.6 in three ways, matching the macOS
   LeonardoDaviti/Georgian-NeMo-GGUF with EchoesML's permission, and is released
   for research and educational purposes only. A config that still says
   `gigaam` falls back to the local engine, never to a cloud upload.
+- A second Georgian model, `georgian-fc`, is there to be compared against
+  `georgian`. It is lukab/ka-fastconformer (CC-BY-4.0), converted to GGUF
+  locally with transcribe.cpp's `convert-parakeet.py` and quantised to Q8_0.
+  Amanu does not download it: put `ka-fastconformer-Q8_0.gguf` in
+  `%LOCALAPPDATA%\Amanu Data\models`. It then appears as "Georgian
+  (ka-fastconformer)" under "Transcribe again" in the recordings window, and
+  nowhere else: it cannot be chosen in Settings and `auto` never uses it.
 - Usage statistics are off for good: there is no switch, nothing is sent, and
   an old installation identifier is deleted at launch.
 - The app updates itself from this fork's GitHub releases, not upstream's.

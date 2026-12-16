@@ -45,4 +45,12 @@ public sealed class SetupChoiceTests
         Assert.Equal("whisper", choice.LocalEngine);
         Assert.Equal("whisper", choice.Engine);
     }
+
+    [Fact]
+    public void A_sideloaded_engine_in_config_reads_as_auto_in_setup()
+    {
+        var choice = SetupChoice.Read(true, "georgian-fc", "openai", "parakeet");
+        Assert.Equal("parakeet", choice.LocalEngine);
+        Assert.Equal("auto", choice.Engine);
+    }
 }

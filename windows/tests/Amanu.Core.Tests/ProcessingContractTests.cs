@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Amanu.Core.Configuration;
 using Amanu.Core.Processing;
 
 namespace Amanu.Core.Tests;
@@ -174,6 +175,36 @@ public sealed class ProcessingContractTests
         var segments = LocalCliWords.Segments(words);
 
         Assert.Equal([60, 60, 10], segments.Select(segment => segment.Text.Split(' ').Length));
+    }
+
+    [Fact]
+    public void A_sideloaded_model_is_catalogued_without_a_download()
+    {
+        var artifact = ModelCatalog.Models["georgian-fc"];
+        Assert.Equal("ka-fastconformer-Q8_0.gguf", artifact.FileName);
+        Assert.True(artifact.Sideloaded);
+        Assert.False(ModelCatalog.Models["georgian"].Sideloaded);
+        Assert.Equal(["georgian-fc"], TranscriptionSettings.SideloadedEngines);
+        Assert.DoesNotContain("georgian-fc", TranscriptionSettings.LocalEngines);
+        Assert.Equal("Georgian (ka-fastconformer)", EngineResolver.DisplayName("georgian-fc"));
+    }
+
+    [Fact]
+    public void A_sideloaded_engine_runs_only_when_named()
+    {
+        var ready = EngineResolver.Plan("georgian-fc", "assemblyai", "parakeet", _ => true, _ => true);
+        Assert.Equal("georgian-fc", ready.Local);
+        Assert.Null(ready.Cloud);
+
+        var missing = EngineResolver.Plan("georgian-fc", "assemblyai", "parakeet", _ => true, model => model != "georgian-fc");
+        Assert.False(missing.Usable);
+        Assert.Contains("ka-fastconformer-Q8_0.gguf", missing.Missing);
+        Assert.Contains(@"%LOCALAPPDATA%\Amanu Data\models", missing.Missing);
+        Assert.DoesNotContain("Settings", missing.Missing);
+
+        // As the fallback it is not a choice: auto lands on parakeet, as for any id it does not offer.
+        var auto = EngineResolver.Plan("auto", "assemblyai", "georgian-fc", _ => false, _ => true);
+        Assert.Equal("parakeet", auto.Local);
     }
 
     [Fact]

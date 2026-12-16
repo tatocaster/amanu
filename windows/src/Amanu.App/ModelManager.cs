@@ -68,6 +68,12 @@ public sealed class ModelManager(string dataDirectory, HttpClient httpClient, st
         if (model == "nemotron-live" ? !LiveRuntimePresent : CliPath is null)
             throw new InvalidOperationException("The local transcription runtime is missing from this Amanu installation.");
         Directory.CreateDirectory(ModelDirectory);
+        if (artifact.Sideloaded)
+        {
+            // There is no address to fetch from: the file is here or its user has yet to put it here.
+            if (File.Exists(ModelPath(model))) return;
+            throw new InvalidOperationException(EngineResolver.MissingSideloaded(model));
+        }
         lock (downloading)
         {
             // A second click while the first download runs would fetch the same
