@@ -26,6 +26,10 @@ The optional Whisper speech detector downloads [Silero VAD 6.2.0](https://huggin
 from whisper.cpp's maintainers. The model is MIT-licensed, revision-pinned,
 and verified by size and SHA-256 before use; it is not bundled with the app.
 
+The Windows edition also uses [Markdig 1.4.0](https://github.com/xoofx/markdig)
+under the BSD 2-Clause license to parse Markdown previews. Its license is
+included in the Windows distribution at `Licenses/Markdig.txt`.
+
 The LocalVQE build uses a small Amanu macOS packaging patch to produce one
 self-contained Intel dylib instead of runtime-loaded CPU-variant libraries.
 The inference implementation and model are otherwise the pinned upstream work.

@@ -3,13 +3,7 @@
 This runbook covers the **macOS** release. Both platforms read their shared
 version from the root `VERSION` file. Windows uses `windows-v<version>` tags,
 Microsoft Artifact Signing, and a stable
-Velopack update feed. The current Windows source and release scripts are on
-`origin/codex/ready-0.6.3`, including the versioned installer fix from PR #29.
-Fetch it and prepare a clean release checkout from its latest commit; its branch
-name does not constrain the next release version. Until the Windows source is
-integrated into `master`, the old Windows workflow on `master` is not the release
-route. Do not build from stale untracked Windows files in a macOS checkout.
-See [Windows build and release packaging](https://github.com/gsamat/amanu/blob/codex/ready-0.6.3/windows/README.md#signing-and-release-packaging)
+Velopack update feed. See [Windows build and release packaging](../windows/README.md#signing-and-release-packaging)
 for its source branch, workflow, signing configuration, and signed test builds.
 Do not use the macOS release script or Sparkle appcast for a Windows release.
 
