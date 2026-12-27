@@ -59,6 +59,7 @@ public sealed class ProcessingContractTests
         Assert.Null(plan.Cloud);
         Assert.Equal("whisper", plan.Local);
 
+        Assert.Equal("georgian-gigaam", EngineResolver.Plan("auto", "assemblyai", "nonsense", _ => false, _ => true).Local);
         var auto = EngineResolver.Plan("auto", "assemblyai", "gigaam", _ => false, model => model == "parakeet");
         Assert.Equal("parakeet", auto.Local);
     }
@@ -212,9 +213,9 @@ public sealed class ProcessingContractTests
         Assert.Contains(@"%LOCALAPPDATA%\Amanu Data\models", missing.Missing);
         Assert.DoesNotContain("Settings", missing.Missing);
 
-        // As the fallback it is not a choice: auto lands on parakeet, as for any id it does not offer.
+        // As the fallback it is not a choice: auto lands on the default, as for any id it does not offer.
         var auto = EngineResolver.Plan("auto", "assemblyai", "georgian-fc", _ => false, _ => true);
-        Assert.Equal("parakeet", auto.Local);
+        Assert.Equal("georgian-gigaam", auto.Local);
     }
 
     [Fact]

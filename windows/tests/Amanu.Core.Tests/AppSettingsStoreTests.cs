@@ -91,6 +91,31 @@ public sealed class AppSettingsStoreTests
     }
 
     [Fact]
+    public void A_retired_engine_with_no_local_engine_named_does_not_become_the_Georgian_default()
+    {
+        using var temporary = new TemporaryDirectory();
+        var configPath = Path.Combine(temporary.Path, "config.json");
+        File.WriteAllText(configPath, """{ "transcription": { "engine": "gigaam" } }""");
+
+        Assert.Equal("parakeet", new AppSettingsStore(configPath, Documents).Load().Settings.Transcription.Engine);
+    }
+
+    [Fact]
+    public void Choosing_Parakeet_over_the_default_is_written_down_and_read_back()
+    {
+        using var temporary = new TemporaryDirectory();
+        var configPath = Path.Combine(temporary.Path, "config.json");
+        var store = new AppSettingsStore(configPath, Documents);
+        var settings = store.Load().Settings;
+        settings.Transcription.LocalEngine = "parakeet";
+
+        store.Save(settings);
+
+        Assert.Contains("\"parakeet\"", File.ReadAllText(configPath));
+        Assert.Equal("parakeet", store.Load().Settings.Transcription.LocalEngine);
+    }
+
+    [Fact]
     public void Saving_over_an_unreadable_file_is_refused()
     {
         using var temporary = new TemporaryDirectory();

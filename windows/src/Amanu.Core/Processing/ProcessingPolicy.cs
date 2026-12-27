@@ -37,7 +37,7 @@ public static class EngineResolver
         if (TranscriptionSettings.SideloadedEngines.Contains(engine))
             return localReady(engine) ? new(null, engine, null) : new(null, null, MissingSideloaded(engine));
         // The fallback is a setting, and only the models Settings offers can be one.
-        if (!TranscriptionSettings.LocalEngines.Contains(localEngine)) localEngine = "parakeet";
+        if (!TranscriptionSettings.LocalEngines.Contains(localEngine)) localEngine = TranscriptionSettings.DefaultLocalEngine;
 
         var cloud = hasKey(cloudProvider) ? cloudProvider : null;
         var local = localReady(localEngine) ? localEngine : null;

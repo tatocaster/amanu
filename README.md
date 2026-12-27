@@ -608,7 +608,7 @@ before using this example offline.
   Choose `parakeet`, `whisper`, `georgian-gigaam`, or `georgian` for local processing, or
   `assemblyai`, `openai`, or `elevenlabs` for a specific cloud engine. `auto`
   uses the configured cloud engine when available and otherwise the selected
-  local engine. `local_device` is `auto` by default, which runs final local
+  local engine, which is `georgian-gigaam` by default. `local_device` is `auto` by default, which runs final local
   transcripts on a Vulkan-capable GPU when there is one and falls back to the
   processor; `cpu` always uses the processor.
 - `summary.*` supports `enabled`, `backend`, `language`, `model`,

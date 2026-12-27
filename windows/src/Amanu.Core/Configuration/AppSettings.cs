@@ -175,6 +175,14 @@ public sealed class TranscriptionSettings
 {
     public static readonly IReadOnlyList<string> CloudEngines = ["assemblyai", "openai", "elevenlabs"];
     public static readonly IReadOnlyList<string> LocalEngines = ["parakeet", "whisper", "georgian-gigaam", "georgian"];
+
+    /// <summary>
+    /// The local engine nobody has to choose: Georgian, because this fork is for
+    /// meetings held in it. Choosing Parakeet is therefore a choice and is
+    /// written to the config like any other.
+    /// </summary>
+    public const string DefaultLocalEngine = "georgian-gigaam";
+
     public static readonly IReadOnlyList<string> LocalDevices = ["auto", "cpu"];
 
     /// <summary>
@@ -209,7 +217,7 @@ public sealed class TranscriptionSettings
     public string Cloud { get; set; } = "assemblyai";
 
     [JsonPropertyName("local_engine")]
-    public string LocalEngine { get; set; } = "parakeet";
+    public string LocalEngine { get; set; } = DefaultLocalEngine;
 
     /// <summary>
     /// Where the final transcript's local model runs. <c>auto</c>: a GPU when the

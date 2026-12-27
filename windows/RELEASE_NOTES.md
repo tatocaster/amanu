@@ -3,6 +3,7 @@
 Signed community test build (does not update the stable channel automatically). Includes everything in 0.6.7 plus:
 
 - **Georgian (GigaAM)**, a second and more accurate Georgian engine for final transcripts, as on the Mac (this fork only; about 830 MB, downloaded from Settings). The existing Georgian engine is now shown as Georgian (NeMo).
+- **Georgian (GigaAM) is the default local engine** in this fork, in place of Parakeet. A config that names an engine keeps it; one that left the local engine unset now gets GigaAM.
 - **transcribe.cpp 0.6.0** runs every local final transcript, up from 0.1.3.
 - **Vulkan GPU acceleration for local final transcripts** (`transcription.local_device`: `auto` by default, `cpu` to force CPU; automatic fallback to an isolated CPU runtime if a GPU driver fails; fixes #66).
 - **Audio device selection and sound checks** in the main window: choose microphone and output devices explicitly, view live input/output test levels, and log device interruptions to `audio-events.jsonl` (helps diagnose #68).
