@@ -853,6 +853,7 @@ public sealed class ProcessingCoordinator : IAsyncDisposable
         ("openai", "gpt-4o-transcribe-diarize") => "gpt-4o-transcribe-diarize",
         ("elevenlabs", _) => "scribe_v2",
         ("parakeet", _) => "parakeet-v3",
+        ("georgian-gigaam", _) => "gigaam-multilingual-v2-e2e-rnnt-q8_0",
         ("georgian", _) => "georgian-nemo-q8_0",
         ("georgian-fc", _) => "ka-fastconformer-q8_0",
         ("whisper", _) => "whisper-large-v3-turbo",

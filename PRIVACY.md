@@ -10,7 +10,7 @@ choose.
 - Recording is local. Microphone audio, system audio, and optional live
   transcription are captured and stored on your computer.
 - Parakeet, Whisper, and Georgian transcription run locally, including
-  both Georgian engines on macOS, Georgian (GigaAM) and Georgian (NeMo). The
+  both Georgian engines, Georgian (GigaAM) and Georgian (NeMo). The
   optional live transcript runs locally by default via a separate streaming
   model on both platforms; on macOS, if you explicitly choose Google Gemini,
   OpenAI, or Deepgram as the live provider, Amanu streams live microphone and

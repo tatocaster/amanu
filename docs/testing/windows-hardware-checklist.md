@@ -128,7 +128,7 @@ without a restart and that the other surfaces show the same value:
    them A / them B with two remote voices.
 5. Local: download Parakeet from Settings (progress in MB); cut the network
    halfway — retry resumes rather than restarting. Transcribe with Parakeet,
-   Whisper, GigaAM.
+   Whisper, Georgian (GigaAM), Georgian (NeMo).
 6. Engine `parakeet` with the model deleted: the session waits ("isn't
    downloaded") — it must **not** upload. Engine `assemblyai` with no network:
    waits, no attempts used (`processing.json`), transcribes when the network

@@ -17,16 +17,25 @@ plan, rather than the current signed release.
 
 ## In this fork
 
-This branch differs from upstream's 0.6.6 in four ways, matching the macOS
-`georgian-engine` branch:
+This branch differs from upstream's 0.6.8 as the macOS app on the same branch
+does, plus one Georgian model that only Windows can sideload:
 
-- The local engine `georgian` replaces GigaAM. It transcribes Georgian only,
-  downloads about 135 MB, and runs on the bundled transcribe.cpp CLI in
+- Upstream's Russian GigaAM engine is replaced by two Georgian ones, which
+  transcribe Georgian only and run on the bundled transcribe.cpp CLI, 0.6.0 as
+  on the Mac.
+- `georgian-gigaam`, shown as "Georgian (GigaAM)", is the more accurate one and
+  downloads about 830 MB. It is ai-sage's GigaAM Multilingual v2 (MIT), from
+  handy-computer/gigaam-multilingual-v2-e2e-rnnt-gguf. The model sometimes
+  returns nothing for a stretch full of speech, so Amanu cuts at pauses, 8 to
+  15 seconds apart, and decodes a piece that comes back nearly blank again in
+  halves. The [design](../docs/specs/2026-12-27-georgian-gigaam-engine-design.md)
+  has the measurements.
+- `georgian`, shown as "Georgian (NeMo)", downloads about 135 MB and hears
   20-second pieces. The model is EchoesML/Georgian-NeMo, converted to GGUF by
   LeonardoDaviti/Georgian-NeMo-GGUF with EchoesML's permission, and is released
   for research and educational purposes only. A config that still says
   `gigaam` falls back to the local engine, never to a cloud upload.
-- A second Georgian model, `georgian-fc`, is there to be compared against
+- A third Georgian model, `georgian-fc`, is there to be compared against
   `georgian`. It is lukab/ka-fastconformer (CC-BY-4.0), converted to GGUF
   locally with transcribe.cpp's `convert-parakeet.py` and quantised to Q8_0.
   Amanu does not download it: put `ka-fastconformer-Q8_0.gguf` in

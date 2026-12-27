@@ -218,6 +218,7 @@ internal sealed class SetupForm
         {
             ("parakeet", "Parakeet v3", T("Fastest · about 740 MB", "Самая быстрая · около 740 МБ")),
             ("whisper", "Whisper large-v3-turbo", T("Best multilingual accuracy · about 890 MB", "Лучшая точность на разных языках · около 890 МБ")),
+            ("georgian-gigaam", "Georgian (GigaAM)", T("Best on Georgian, Georgian only · about 830 MB", "Лучшая для грузинского, только грузинский · около 830 МБ")),
             ("georgian", "Georgian (NeMo)", T("Georgian only · about 135 MB", "Только грузинский · около 135 МБ")),
         };
         foreach (var (id, title, detail) in models)
@@ -235,7 +236,13 @@ internal sealed class SetupForm
         downloadStatus.Margin = new Thickness(10, 0, 0, 0);
         progress.Children.Add(downloadStatus);
         var localOptions = new StackPanel { Margin = new Thickness(16 + Ui.Indent, 0, 16, 14) };
-        localOptions.Children.Add(Ui.Cards([.. localCards.Values]));
+        // Two rows of two, as on the Mac: four cards in one row are too narrow for
+        // their own words. The Georgian pair ends up side by side, which is where
+        // the choice between them is made.
+        localOptions.Children.Add(Ui.Cards([.. localCards.Values.Take(2)]));
+        var georgianRow = Ui.Cards([.. localCards.Values.Skip(2)]);
+        georgianRow.Margin = new Thickness(0, Ui.CardGap, 0, 0);
+        localOptions.Children.Add(georgianRow);
         localOptions.Children.Add(progress);
 
         var cloudBlock = new StackPanel();

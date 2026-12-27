@@ -39,6 +39,8 @@ public sealed class ProcessingContractTests
     [InlineData("auto", false, true, null, "parakeet")]
     [InlineData("auto", true, false, "assemblyai", null)]
     [InlineData("georgian", true, true, null, "georgian")]
+    [InlineData("georgian-gigaam", true, true, null, "georgian-gigaam")]
+    [InlineData("georgian-gigaam", true, false, null, null)]
     [InlineData("gigaam", true, true, null, "parakeet")]
     [InlineData("gigaam", true, false, null, null)]
     public void A_named_engine_never_falls_back_and_a_local_one_never_uploads(
@@ -190,6 +192,14 @@ public sealed class ProcessingContractTests
     }
 
     [Fact]
+    public void The_two_Georgian_engines_are_named_apart_with_GigaAM_first()
+    {
+        Assert.Equal(["parakeet", "whisper", "georgian-gigaam", "georgian"], TranscriptionSettings.LocalEngines);
+        Assert.Equal("Georgian (GigaAM)", EngineResolver.DisplayName("georgian-gigaam"));
+        Assert.Equal("Georgian (NeMo)", EngineResolver.DisplayName("georgian"));
+    }
+
+    [Fact]
     public void A_sideloaded_engine_runs_only_when_named()
     {
         var ready = EngineResolver.Plan("georgian-fc", "assemblyai", "parakeet", _ => true, _ => true);
@@ -213,6 +223,12 @@ public sealed class ProcessingContractTests
         Assert.Equal("parakeet-tdt-0.6b-v3-Q8_0.gguf", ModelCatalog.Models["parakeet"].FileName);
         Assert.Equal("georgian-nemo-Q8_0.gguf", ModelCatalog.Models["georgian"].FileName);
         Assert.False(ModelCatalog.Models.ContainsKey("gigaam"));
+        // The file the macOS engine was measured with, to the byte.
+        Assert.Equal(new DownloadArtifact(
+            "https://huggingface.co/handy-computer/gigaam-multilingual-v2-e2e-rnnt-gguf/resolve/900498822f139362454a97a487a9e9778ca57b01/gigaam-multilingual-v2-e2e-rnnt-Q8_0.gguf",
+            "7918692c4479aef98a73df426df7d0487919676880f5ce667d8c484413cfaf03",
+            827_548_800,
+            "gigaam-multilingual-v2-e2e-rnnt-Q8_0.gguf"), ModelCatalog.Models["georgian-gigaam"]);
         Assert.Equal("whisper-large-v3-turbo-Q8_0.gguf", ModelCatalog.Models["whisper"].FileName);
     }
 

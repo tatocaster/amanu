@@ -19,6 +19,7 @@ public sealed class SetupChoiceTests
     [Theory]
     [InlineData(true, "assemblyai", true, false)]
     [InlineData(true, "georgian", false, true)]
+    [InlineData(true, "georgian-gigaam", false, true)]
     [InlineData(true, "gigaam", false, true)]
     [InlineData(true, "auto", true, true)]
     [InlineData(true, "something-else", true, true)]
@@ -30,11 +31,13 @@ public sealed class SetupChoiceTests
         Assert.Equal(local, choice.Local);
     }
 
-    [Fact]
-    public void A_named_engine_is_also_the_card_that_is_selected()
+    [Theory]
+    [InlineData("georgian")]
+    [InlineData("georgian-gigaam")]
+    public void A_named_engine_is_also_the_card_that_is_selected(string engine)
     {
-        var choice = SetupChoice.Read(true, "georgian", "openai", "parakeet");
-        Assert.Equal("georgian", choice.LocalEngine);
+        var choice = SetupChoice.Read(true, engine, "openai", "parakeet");
+        Assert.Equal(engine, choice.LocalEngine);
         Assert.Equal("openai", choice.Provider);
     }
 

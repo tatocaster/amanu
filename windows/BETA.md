@@ -32,7 +32,7 @@ without publishing a GitHub Release; see [README.md](README.md).
   stopped by the duration ceiling after waking.
 - Advanced refuses a plain-http summary server on another machine, as Setup
   does; the status window stays on screen when the live transcript opens.
-- GigaAM hears twenty seconds at a time, as on the Mac. Given a whole meeting
+- GigaAM (since replaced in this fork) hears twenty seconds at a time, as on the Mac. Given a whole meeting
   it dropped letters and, past a couple of minutes, returned garbage slowly.
 - Switches and cards changed through Narrator, Voice Access or any other UI
   Automation client now save, as a click does.

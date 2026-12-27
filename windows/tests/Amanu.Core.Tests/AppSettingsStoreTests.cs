@@ -74,6 +74,8 @@ public sealed class AppSettingsStoreTests
     [InlineData("gigaam", "whisper", "whisper", "whisper")]
     [InlineData("gigaam", "gigaam", "parakeet", "parakeet")]
     [InlineData("auto", "gigaam", "auto", "parakeet")]
+    [InlineData("gigaam", "georgian-gigaam", "georgian-gigaam", "georgian-gigaam")]
+    [InlineData("georgian-gigaam", "georgian-gigaam", "georgian-gigaam", "georgian-gigaam")]
     public void A_retired_engine_loads_as_the_local_fallback_rather_than_auto(
         string engine, string localEngine, string expectedEngine, string expectedLocal)
     {

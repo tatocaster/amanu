@@ -55,7 +55,8 @@ public static class EngineResolver
         "elevenlabs" => "ElevenLabs",
         "parakeet" => "Parakeet v3",
         "whisper" => "Whisper large-v3-turbo",
-        "georgian" => "Georgian",
+        "georgian-gigaam" => "Georgian (GigaAM)",
+        "georgian" => "Georgian (NeMo)",
         "georgian-fc" => "Georgian (ka-fastconformer)",
         _ => engine,
     };

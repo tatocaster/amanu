@@ -174,7 +174,7 @@ public sealed class AutoRecordSettings
 public sealed class TranscriptionSettings
 {
     public static readonly IReadOnlyList<string> CloudEngines = ["assemblyai", "openai", "elevenlabs"];
-    public static readonly IReadOnlyList<string> LocalEngines = ["parakeet", "whisper", "georgian"];
+    public static readonly IReadOnlyList<string> LocalEngines = ["parakeet", "whisper", "georgian-gigaam", "georgian"];
     public static readonly IReadOnlyList<string> LocalDevices = ["auto", "cpu"];
 
     /// <summary>
@@ -185,10 +185,11 @@ public sealed class TranscriptionSettings
     public static readonly IReadOnlyList<string> SideloadedEngines = ["georgian-fc"];
 
     /// <summary>
-    /// GigaAM was a local engine, and a config that chose it chose to keep audio
-    /// on this computer. An id nobody recognises is read as <c>auto</c>, which
-    /// uploads whenever a key exists, so a retired local choice must land on the
-    /// local fallback instead. Not on georgian: someone who picked GigaAM speaks Russian.
+    /// The Russian GigaAM was a local engine, and a config that chose it chose to
+    /// keep audio on this computer. An id nobody recognises is read as
+    /// <c>auto</c>, which uploads whenever a key exists, so a retired local choice
+    /// must land on the local fallback instead. Not on either Georgian engine,
+    /// GigaAM's own successor included: someone who picked it speaks Russian.
     /// </summary>
     public static string ResolvingRetired(string engine, string localEngine) =>
         engine == "gigaam" ? (LocalEngines.Contains(localEngine) ? localEngine : "parakeet") : engine;

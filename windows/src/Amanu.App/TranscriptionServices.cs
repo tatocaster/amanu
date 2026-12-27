@@ -91,7 +91,13 @@ internal static class Http
 }
 
 /// <summary>transcribe.cpp on this computer, one call per track: mic is "me", the call is "them".</summary>
-public sealed class LocalTranscriptionEngine(ModelManager models, string model, string? languagePin, string localDevice = LocalComputeBackend.Automatic) : ITranscriptionEngine
+/// <param name="runCli">Stands in for launching the program, with its path and arguments; null launches it.</param>
+public sealed class LocalTranscriptionEngine(
+    ModelManager models,
+    string model,
+    string? languagePin,
+    string localDevice = LocalComputeBackend.Automatic,
+    Func<string, IReadOnlyList<string>, CancellationToken, Task<string>>? runCli = null) : ITranscriptionEngine
 {
     /// <summary>
     /// The macOS GeorgianEngine's chunk. Not a limit of the model: it is the
@@ -100,8 +106,15 @@ public sealed class LocalTranscriptionEngine(ModelManager models, string model, 
     private const int GeorgianChunkSeconds = 20;
 
     /// <summary>
-    /// Both Georgian models hear the same pieces, so that two transcripts of one
-    /// recording differ by the model alone.
+    /// A shorter tail holds no speech, and transcribe.cpp can refuse it, which
+    /// would fail the whole track for its last few milliseconds.
+    /// </summary>
+    private const int ShortestPieceMs = 20;
+
+    /// <summary>
+    /// Both NeMo-family Georgian models hear the same pieces, so that two
+    /// transcripts of one recording differ by the model alone. GigaAM cannot
+    /// share them: see <see cref="PauseCutTranscriber"/>.
     /// </summary>
     private bool HearsInPieces => model is "georgian" or "georgian-fc";
 
@@ -186,37 +199,49 @@ public sealed class LocalTranscriptionEngine(ModelManager models, string model, 
                     Speaker = SpeakerLabels.Raw(side, ""),
                 }).Concat(fallback).OrderBy(segment => segment.StartMs).ToArray();
             }
-            // Georgian hears twenty seconds at a time; Whisper finds its own segments.
-            IReadOnlyList<(string Path, long StartMs, long EndMs)> pieces = HearsInPieces
-                ? AudioPreprocessor.Split(wave, temp, GeorgianChunkSeconds)
-                : [(wave, 0L, 0L)];
-            var batch = Path.Combine(temp, "batch.txt");
-            await File.WriteAllLinesAsync(batch, pieces.Select(piece => piece.Path), cancellationToken).ConfigureAwait(false);
-            var output = await RunCliOnBestBackendAsync(cli, backend =>
+            async Task<string> RunBatchAsync(IReadOnlyList<string> paths, string? language, CancellationToken token)
             {
-                var arguments = new List<string> { "-m", modelPath, "--backend", backend };
-                arguments.AddRange(["--batch", batch, "--batch-jsonl", "--timestamps", "auto"]);
-                if (!string.IsNullOrWhiteSpace(languagePin)) arguments.AddRange(["--language", languagePin]);
-                return arguments;
-            }, cancellationToken).ConfigureAwait(false);
+                var batch = Path.Combine(temp, "batch.txt");
+                await File.WriteAllLinesAsync(batch, paths, token).ConfigureAwait(false);
+                return await RunCliOnBestBackendAsync(cli, backend =>
+                {
+                    var arguments = new List<string> { "-m", modelPath, "--backend", backend };
+                    arguments.AddRange(["--batch", batch, "--batch-jsonl", "--timestamps", "auto"]);
+                    if (!string.IsNullOrWhiteSpace(language)) arguments.AddRange(["--language", language]);
+                    return arguments;
+                }, token).ConfigureAwait(false);
+            }
+            if (model == "georgian-gigaam")
+            {
+                // The model knows 21 languages and this engine is for one of them,
+                // whatever the meetings are mostly in.
+                var heard = await PauseCutTranscriber.TranscribeAsync(wave, temp,
+                    async (paths, token) => TextPerPiece(await RunBatchAsync(paths, "ka", token).ConfigureAwait(false), paths),
+                    cancellationToken).ConfigureAwait(false);
+                return heard.Select(item => item with
+                {
+                    StartMs = item.StartMs + offsetMs,
+                    EndMs = item.EndMs + offsetMs,
+                    Speaker = SpeakerLabels.Raw(side, ""),
+                }).ToArray();
+            }
+            // The NeMo models hear twenty seconds at a time; Whisper finds its own segments.
             if (HearsInPieces)
             {
                 // One segment per piece, as on the Mac: the piece's span, its text.
-                var byFile = LocalCliResultParser.ParseAll(output)
-                    .GroupBy(item => item.File, StringComparer.OrdinalIgnoreCase)
-                    .ToDictionary(group => group.Key, group => group.Last().Text, StringComparer.OrdinalIgnoreCase);
-                var answered = pieces.Count(piece => byFile.ContainsKey(Path.GetFileName(piece.Path)));
-                if (answered < pieces.Count)
-                    throw new ProcessingFailure(FailureKind.Recording, T(
-                        $"Local transcription answered for {answered} of {pieces.Count} pieces.",
-                        $"Локальная расшифровка ответила на {answered} из {pieces.Count} кусков."));
+                // No language goes with them: these models know Georgian alone and
+                // refuse to run for a meeting language that is anything else.
+                var pieces = AudioPreprocessor.Split(wave, temp, GeorgianChunkSeconds)
+                    .Where(piece => piece.EndMs - piece.StartMs >= ShortestPieceMs).ToArray();
+                if (pieces.Length == 0) return [];
+                var paths = pieces.Select(piece => piece.Path).ToArray();
                 return pieces
-                    .Select(piece => (piece, text: byFile.GetValueOrDefault(Path.GetFileName(piece.Path), "").Trim()))
-                    .Where(item => item.text.Length > 0)
-                    .Select(item => new TranscriptSegment(item.piece.StartMs + offsetMs, item.piece.EndMs + offsetMs, item.text, SpeakerLabels.Raw(side, "")))
+                    .Zip(TextPerPiece(await RunBatchAsync(paths, null, cancellationToken).ConfigureAwait(false), paths))
+                    .Where(item => item.Second.Length > 0)
+                    .Select(item => new TranscriptSegment(item.First.StartMs + offsetMs, item.First.EndMs + offsetMs, item.Second, SpeakerLabels.Raw(side, "")))
                     .ToArray();
             }
-            var result = LocalCliResultParser.Parse(output);
+            var result = LocalCliResultParser.Parse(await RunBatchAsync([wave], languagePin, cancellationToken).ConfigureAwait(false));
             if (result.Segments.Count > 0)
                 return result.Segments.Select(item => item with
                 {
@@ -232,6 +257,24 @@ public sealed class LocalTranscriptionEngine(ModelManager models, string model, 
         {
             if (Directory.Exists(temp)) Directory.Delete(temp, recursive: true);
         }
+    }
+
+    /// <summary>
+    /// The CLI's answer for each piece, in the order asked. A piece it said
+    /// nothing about is a failure and not a silence: read as one, it would
+    /// leave a hole in the transcript that nobody could see.
+    /// </summary>
+    internal static IReadOnlyList<string> TextPerPiece(string output, IReadOnlyList<string> paths)
+    {
+        var byFile = LocalCliResultParser.ParseAll(output)
+            .GroupBy(item => item.File, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.Last().Text.Trim(), StringComparer.OrdinalIgnoreCase);
+        var answered = paths.Count(path => byFile.ContainsKey(Path.GetFileName(path)));
+        if (answered < paths.Count)
+            throw new ProcessingFailure(FailureKind.Recording, T(
+                $"Local transcription answered for {answered} of {paths.Count} pieces.",
+                $"Локальная расшифровка ответила на {answered} из {paths.Count} кусков."));
+        return paths.Select(path => byFile[Path.GetFileName(path)]).ToArray();
     }
 
     /// <summary>
@@ -262,9 +305,10 @@ public sealed class LocalTranscriptionEngine(ModelManager models, string model, 
         }
     }
 
-    private static async Task<string> RunCliAsync(string cli, IEnumerable<string> arguments, CancellationToken cancellationToken,
+    private async Task<string> RunCliAsync(string cli, IEnumerable<string> arguments, CancellationToken cancellationToken,
         IEnumerable<KeyValuePair<string, string>>? environment = null)
     {
+        if (runCli is not null) return await runCli(cli, arguments.ToArray(), cancellationToken).ConfigureAwait(false);
         var start = new ProcessStartInfo(cli)
         {
             UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,

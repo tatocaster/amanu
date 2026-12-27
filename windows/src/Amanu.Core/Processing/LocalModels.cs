@@ -28,6 +28,13 @@ public static class ModelCatalog
                 "5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7",
                 739_508_576,
                 "parakeet-tdt-0.6b-v3-Q8_0.gguf"),
+            // ai-sage's GigaAM Multilingual v2, about six times the size of the NeMo
+            // model below and about half its mistakes. The same file as the Mac.
+            ["georgian-gigaam"] = new(
+                "https://huggingface.co/handy-computer/gigaam-multilingual-v2-e2e-rnnt-gguf/resolve/900498822f139362454a97a487a9e9778ca57b01/gigaam-multilingual-v2-e2e-rnnt-Q8_0.gguf",
+                "7918692c4479aef98a73df426df7d0487919676880f5ce667d8c484413cfaf03",
+                827_548_800,
+                "gigaam-multilingual-v2-e2e-rnnt-Q8_0.gguf"),
             // EchoesML/Georgian-NeMo, converted to GGUF by LeonardoDaviti, pinned to
             // the revision and quantisation the macOS engine was tested with.
             ["georgian"] = new(
@@ -56,8 +63,8 @@ public static partial class LocalCliResultParser
 
     /// <summary>
     /// Every line of a batch, one per file. <see cref="LocalCliResult.File"/> is the
-    /// file's name alone: transcribe.cpp 0.1.3 writes Windows backslashes in `file`
-    /// without JSON escaping, so the path is cut out before the line is parsed and
+    /// file's name alone: transcribe.cpp 0.1.3 wrote Windows backslashes in `file`
+    /// without JSON escaping and 0.6.0 escapes them, so the path is cut out before the line is parsed and
     /// only its last part kept, which is what tells a batch's files apart.
     /// </summary>
     public static IReadOnlyList<LocalCliResult> ParseAll(string jsonl)
@@ -99,7 +106,7 @@ public sealed record TimedWord(long StartMs, long EndMs, string Text);
 /// <summary>
 /// Parakeet's words, as the macOS app gets them from FluidAudio's token timings.
 /// transcribe.cpp computes them too but its `--batch-jsonl` leaves them out (as of
-/// v0.2.4), so they are read from the CLI's plain output for one file: a
+/// v0.6.0), so they are read from the CLI's plain output for one file: a
 /// `words: N` line and then N lines of `  [ 20.72 ->  20.96] word`.
 /// </summary>
 public static partial class LocalCliWords

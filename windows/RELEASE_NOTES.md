@@ -2,6 +2,8 @@
 
 Signed community test build (does not update the stable channel automatically). Includes everything in 0.6.7 plus:
 
+- **Georgian (GigaAM)**, a second and more accurate Georgian engine for final transcripts, as on the Mac (this fork only; about 830 MB, downloaded from Settings). The existing Georgian engine is now shown as Georgian (NeMo).
+- **transcribe.cpp 0.6.0** runs every local final transcript, up from 0.1.3.
 - **Vulkan GPU acceleration for local final transcripts** (`transcription.local_device`: `auto` by default, `cpu` to force CPU; automatic fallback to an isolated CPU runtime if a GPU driver fails; fixes #66).
 - **Audio device selection and sound checks** in the main window: choose microphone and output devices explicitly, view live input/output test levels, and log device interruptions to `audio-events.jsonl` (helps diagnose #68).
 - **Recording-only audio archiving**: when `transcription.enabled` is `false`, raw `mic.wav` and `system.wav` are now archived into stereo `audio.m4a` and `meta.json` records `compressed`, `audio_channels`, and `recorded_start_offset_ms` (matching macOS; fixes #56).
