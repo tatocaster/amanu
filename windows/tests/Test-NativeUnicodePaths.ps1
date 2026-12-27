@@ -79,15 +79,17 @@ try {
         @{Name='both'; Model=$unicodeModel; Wav=$unicodeWav}
     )) {
         $result = Invoke-Cli $case.Name @('--backend', 'cpu', '-m', $case.Model, $case.Wav)
-        if ($result.ExitCode -eq 0 -or $result.Stderr -notmatch 'short read on file magic' -or
-            -not $result.Stdout.Contains($case.Model) -or -not $result.Stdout.Contains($case.Wav)) {
-            $failures.Add("$($case.Name): expected readable WAV and intact paths reaching GGUF short-read validation; got $($result.Stderr.Trim())")
+        # A model whose path was mangled is "file not found"; only one that was
+        # opened and found too short is a "gguf load error".
+        if ($result.ExitCode -eq 0 -or -not $result.Stdout.Contains("$($case.Model) -> gguf load error") -or
+            -not $result.Stdout.Contains($case.Wav)) {
+            $failures.Add("$($case.Name): expected readable WAV and intact paths reaching GGUF validation; got $($result.Stdout.Trim()) $($result.Stderr.Trim())")
         }
     }
     $list = Join-Path $unicode 'список 音声 😀.txt'
     [IO.File]::WriteAllText($list, $unicodeWav + "`n", [Text.UTF8Encoding]::new($false))
     $batch = Invoke-Cli 'batch-list' @('--backend', 'cpu', '-m', $asciiModel, '--batch', $list, '--batch-jsonl')
-    if ($batch.ExitCode -eq 0 -or $batch.Stderr -notmatch 'short read on file magic') {
+    if ($batch.ExitCode -eq 0 -or $batch.Stderr -notmatch 'model load: gguf load error') {
         $failures.Add("batch-list: Unicode list was not read before expected GGUF validation: $($batch.Stderr.Trim())")
     }
     if ($EvidenceDirectory) {

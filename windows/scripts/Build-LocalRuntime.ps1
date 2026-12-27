@@ -20,18 +20,18 @@ if ($RequireVulkan -and -not $vulkan) {
 if (-not $vulkan) {
     Write-Warning "VULKAN_SDK is not set: building a processor-only local runtime."
 }
-$sourceCommit = "a94e021ef658dc7c788837341a13f6acea3baf3c"
+$sourceCommit = "fcdf11ce393741db1bf7a84c9d3b6d74c6684866"
 $workDirectory = Join-Path ([IO.Path]::GetTempPath()) ("amanu-transcribe-" + [Guid]::NewGuid().ToString("N"))
 $sourceDirectory = Join-Path $workDirectory "source"
 $buildDirectory = Join-Path $workDirectory "build"
 $destinationDirectory = Join-Path $PublishDirectory "local-runtime"
 
 try {
-    git clone --depth 1 --branch v0.1.3 https://github.com/handy-computer/transcribe.cpp.git $sourceDirectory
+    git clone --depth 1 --branch v0.6.0 https://github.com/handy-computer/transcribe.cpp.git $sourceDirectory
     if ($LASTEXITCODE -ne 0) { throw "Could not fetch the pinned transcribe.cpp source." }
     $actualCommit = (git -C $sourceDirectory rev-parse HEAD).Trim()
     if ($LASTEXITCODE -ne 0 -or $actualCommit -ne $sourceCommit) {
-        throw "transcribe.cpp v0.1.3 did not resolve to the pinned commit."
+        throw "transcribe.cpp v0.6.0 did not resolve to the pinned commit."
     }
 
     # The pinned CLI initializes modules only for --list-devices. Model loads
@@ -86,6 +86,9 @@ try {
         New-Item -ItemType Directory -Force -Path $licenses | Out-Null
         Copy-Item -LiteralPath (Join-Path $sourceDirectory "LICENSE") -Destination (Join-Path $licenses "transcribe.cpp-LICENSE") -Force
         Copy-Item -LiteralPath (Join-Path $sourceDirectory "ggml/LICENSE") -Destination (Join-Path $licenses "ggml-LICENSE") -Force
+        # Both are compiled into transcribe.dll.
+        Copy-Item -LiteralPath (Join-Path $sourceDirectory "src/third_party/miniz/LICENSE") -Destination (Join-Path $licenses "miniz-LICENSE") -Force
+        Copy-Item -LiteralPath (Join-Path $sourceDirectory "src/third_party/silero_vad/LICENSE") -Destination (Join-Path $licenses "silero-vad-LICENSE") -Force
         # Build runners have no GPU, so the GPU runtime must still start on the
         # processor alone; that is also what a machine without Vulkan sees.
         & (Join-Path $PSScriptRoot 'Test-NativeCpu.ps1') -RuntimeDirectory $runtime.Directory
