@@ -186,14 +186,14 @@ enum SettingsSchema {
                           "Какую локальную модель auto использует, когда облако недоступно. Whisper, Georgian (GigaAM) и Georgian (NeMo) "
                               + "работают на Intel; обе грузинские модели расшифровывают только грузинский."),
                       .choice(["whisper", "georgian-gigaam", "georgian"]),
-                      default: "whisper", askedInSetup: true),
+                      default: Config.defaultLocalEngine, askedInSetup: true),
             ]
         }
         return liveEntries + [
             Entry(["transcription", "engine"], localised("Engine", "Движок"),
                   localised(
-                      "auto: the cloud engine when there's a key and the network answers, parakeet otherwise.",
-                      "auto — облачный движок, когда есть ключ и отвечает сеть, иначе parakeet."),
+                      "auto: the cloud engine when there's a key and the network answers, the local engine otherwise.",
+                      "auto — облачный движок, когда есть ключ и отвечает сеть, иначе локальный."),
                       .choice(["auto", "assemblyai", "openai", "elevenlabs", "parakeet", "whisper",
                                "georgian-gigaam", "georgian"]), default: "auto", askedInSetup: true),
             Entry(["transcription", "cloud"], localised("Cloud engine", "Облачный движок"),
@@ -209,7 +209,7 @@ enum SettingsSchema {
                       "Какую локальную модель auto использует, когда облако недоступно. "
                           + "Georgian (GigaAM) и Georgian (NeMo) расшифровывают только грузинский."),
                   .choice(["parakeet", "whisper", "georgian-gigaam", "georgian"]),
-                  default: "parakeet", askedInSetup: true),
+                  default: Config.defaultLocalEngine, askedInSetup: true),
             Entry(["transcription", "model"], localised("Parakeet model", "Модель parakeet"),
                   localised(
                       "v3 covers 25 European languages; v2 is English-only.",

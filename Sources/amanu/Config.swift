@@ -52,7 +52,7 @@ enum Config {
     /// provider by name — `assemblyai`, `openai`, or `elevenlabs`.
     ///
     /// `auto` means "the best one available right now": the cloud provider
-    /// when there is a key and the API answers, parakeet otherwise. That
+    /// when there is a key and the API answers, the local engine otherwise. That
     /// ordering is deliberate — a cloud engine is better on Russian and tells
     /// apart several people sharing one channel, and parakeet needs neither
     /// network nor account, so it is what should catch a session recorded on
@@ -65,16 +65,23 @@ enum Config {
     /// audio on this Mac. An id nobody recognises is read as `auto`, which
     /// uploads whenever a key exists — so a retired local choice must land on
     /// the local fallback instead, never silently on a cloud upload. Not on
-    /// georgian: someone who picked GigaAM speaks Russian.
+    /// georgian: someone who picked GigaAM speaks Russian. The default is a
+    /// Georgian engine, so a config that names no local engine is answered
+    /// here and not by the default.
     static func resolvingRetired(_ engine: String) -> String {
-        engine == "gigaam" ? transcriptionLocalEngine() : engine
+        guard engine == "gigaam" else { return engine }
+        return text(.transcriptionLocalEngine, in: load()) == nil
+            ? Platform.multilingualLocalEngine() : transcriptionLocalEngine()
     }
 
     /// Which local engine `auto` falls back to. Kept separately for the same
     /// reason as the cloud provider: both cloud and local may be enabled, so
     /// the single `engine` value cannot remember both choices.
     static func transcriptionLocalEngine() -> String {
-        validatedEngine(.transcriptionLocalEngine, allowed: localEngines, label: "local")
+        if text(.transcriptionLocalEngine, in: load()) == "gigaam" {
+            return Platform.multilingualLocalEngine()
+        }
+        return validatedEngine(.transcriptionLocalEngine, allowed: localEngines, label: "local")
     }
 
     /// Which cloud engine `auto` reaches for. It only decides the provider —
@@ -105,6 +112,11 @@ enum Config {
     /// transcript.json's provenance.
     static let cloudEngines: Set<String> = ["assemblyai", "openai", "elevenlabs"]
     static let localEngines: Set<String> = ["parakeet", "whisper", "georgian-gigaam", "georgian"]
+
+    /// The local engine nobody has to choose: Georgian, because this fork is
+    /// for meetings held in it. It runs on Intel as well. Choosing Parakeet is
+    /// therefore a choice, and is written to the config like any other.
+    static let defaultLocalEngine = "georgian-gigaam"
 
     /// OpenAI's transcription model. The default is the only one of theirs
     /// that returns timings and speakers; the setting exists for the day they

@@ -170,6 +170,12 @@ struct ConfigFileTests {
         #expect(Config.transcriptionEngine() == "whisper")
     }
 
+    @Test("A config that names no local engine gets Georgian (GigaAM)", .freshHome)
+    func unsetLocalEngineIsGeorgian() {
+        #expect(Config.transcriptionLocalEngine() == "georgian-gigaam")
+        #expect(Config.transcriptionEngine() == "auto")
+    }
+
     @Test("A good file gives the doctor nothing to say", .freshHome(config: #"{"keep_audio": true}"#))
     func doctorIsQuietOtherwise() {
         guard case .ok = DoctorReport.checkConfig().status else {

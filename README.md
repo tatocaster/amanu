@@ -458,7 +458,7 @@ only explicit decisions (including a chosen language mode). A compact example:
   launch. With transcription off it runs once the recording is archived; a
   recording that could not be transcribed does not run it.
 - `transcription.*` covers `enabled`, `engine`, `cloud`, `local_engine`, `model`, `language`, and `local_diarization`.
-  `local_engine` is `parakeet` by default on Apple Silicon (or `whisper` on Intel), `whisper`, `georgian-gigaam`, or `georgian`; Whisper
+  `local_engine` is `georgian-gigaam` by default, or `parakeet` (Apple Silicon only), `whisper`, or `georgian`; Whisper
   downloads about 550 MB once. `georgian-gigaam`, shown as Georgian (GigaAM),
   downloads about 830 MB once and is Georgian-only. It is GigaAM Multilingual v2,
   MIT licence, from

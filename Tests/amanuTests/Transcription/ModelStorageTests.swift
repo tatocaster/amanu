@@ -114,7 +114,8 @@ struct ModelStorageTests {
 
     @Test("Deleting parakeet brings the switch that wanted it down too")
     func parakeetSwitchesOff() {
-        let cloudAndLocal = TranscriptionChoice(cloud: true, local: true, provider: "assemblyai")
+        let cloudAndLocal = TranscriptionChoice(
+            cloud: true, local: true, provider: "assemblyai", localEngine: "parakeet")
         let written = ModelStorage.updatesAfterDeleting(
             .parakeet, choice: cloudAndLocal, liveEnabled: false)
         #expect(written.map(\.path) == [
@@ -127,7 +128,8 @@ struct ModelStorageTests {
 
         // Nothing else can transcribe, so transcription goes off outright —
         // the honest consequence, and what the alert says out loud.
-        let localOnly = TranscriptionChoice(cloud: false, local: true, provider: "assemblyai")
+        let localOnly = TranscriptionChoice(
+            cloud: false, local: true, provider: "assemblyai", localEngine: "parakeet")
         let off = ModelStorage.updatesAfterDeleting(
             .parakeet, choice: localOnly, liveEnabled: false)
         #expect(off.count == 1)

@@ -15,7 +15,7 @@ struct TranscriptionChoiceTests {
         cloud: String = "assemblyai",
         enabled: Bool = true,
         localModels: Bool = true,
-        localEngine: String = "parakeet"
+        localEngine: String = Config.defaultLocalEngine
     ) -> TranscriptionChoice {
         TranscriptionChoice.read(
             engine: engine, cloudProvider: cloud, enabled: enabled,
@@ -62,7 +62,7 @@ struct TranscriptionChoiceTests {
     @Test("One switch each way names an engine outright")
     func oneSided() {
         #expect(Self.read("parakeet") == TranscriptionChoice(
-            cloud: false, local: true, provider: "assemblyai"))
+            cloud: false, local: true, provider: "assemblyai", localEngine: "parakeet"))
         #expect(Self.read("assemblyai") == TranscriptionChoice(
             cloud: true, local: false, provider: "assemblyai"))
         #expect(Self.read("openai") == TranscriptionChoice(
@@ -73,7 +73,17 @@ struct TranscriptionChoiceTests {
         let localOnly = Self.written(
             TranscriptionChoice(cloud: false, local: true, provider: "openai"))
         #expect(cloudOnly["transcription.engine"] == "openai")
-        #expect(localOnly["transcription.engine"] == "parakeet")
+        #expect(localOnly["transcription.engine"] == "georgian-gigaam")
+    }
+
+    @Test("Georgian (GigaAM) is the default and stays out of the config, and Parakeet is written")
+    func georgianIsTheDefault() {
+        let byDefault = Self.read("auto")
+        #expect(byDefault.localEngine == "georgian-gigaam")
+        #expect(Self.written(byDefault)["transcription.local_engine"] == "nil")
+
+        let chosen = Self.written(Self.read("auto", localEngine: "parakeet"))
+        #expect(chosen["transcription.local_engine"] == "parakeet")
     }
 
     @Test("Whisper can be the explicit local engine or auto's local fallback")

@@ -48,21 +48,21 @@ struct TranscriptionChoice: Equatable {
     /// answer, and the card is on screen the whole time either way.
     var provider: String
     /// Local engine used outright or as auto's offline fallback.
-    var localEngine: String = "parakeet"
+    var localEngine: String = Config.defaultLocalEngine
 
     static func read(
         engine: String,
         cloudProvider: String,
         enabled: Bool,
         localModels: Bool,
-        localEngine: String = "parakeet",
+        localEngine: String = Config.defaultLocalEngine,
         appleSilicon: Bool = Platform.supportsAppleSiliconModels
     ) -> TranscriptionChoice {
         let named = Config.cloudEngines.contains(engine)
         let namedLocal = Config.localEngines.contains(engine)
         let provider = named ? engine : cloudProvider
         let rawLocal = namedLocal ? engine
-            : (Config.localEngines.contains(localEngine) ? localEngine : "parakeet")
+            : (Config.localEngines.contains(localEngine) ? localEngine : Config.defaultLocalEngine)
         let selectedLocal = Platform.resolvedLocalEngine(rawLocal, appleSilicon: appleSilicon)
         guard enabled else {
             return TranscriptionChoice(
@@ -172,7 +172,8 @@ struct TranscriptionChoice: Equatable {
             (["transcription", "enabled"], nil),
             (["transcription", "engine"], engine),
             (["transcription", "cloud"], provider == "assemblyai" ? nil : provider),
-            (["transcription", "local_engine"], localEngine == "parakeet" ? nil : localEngine),
+            (["transcription", "local_engine"],
+             localEngine == Config.defaultLocalEngine ? nil : localEngine),
         ]
     }
 }

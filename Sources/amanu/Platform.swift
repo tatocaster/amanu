@@ -37,9 +37,10 @@ enum Platform {
         }
     }
 
-    /// Default local engine when none is configured or when a synced config
-    /// asks for an Apple-Silicon-only engine on an Intel Mac.
-    static func defaultLocalEngine(
+    /// The engine for many languages that this architecture can run: what a
+    /// synced config asking for an Apple-Silicon-only engine gets on an Intel
+    /// Mac, and what a retired Russian choice becomes.
+    static func multilingualLocalEngine(
         appleSilicon: Bool = supportsAppleSiliconModels
     ) -> String {
         appleSilicon ? "parakeet" : "whisper"
@@ -52,6 +53,6 @@ enum Platform {
     ) -> String {
         supportsLocalEngine(configured, appleSilicon: appleSilicon)
             ? configured
-            : defaultLocalEngine(appleSilicon: appleSilicon)
+            : multilingualLocalEngine(appleSilicon: appleSilicon)
     }
 }

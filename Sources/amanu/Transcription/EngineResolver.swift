@@ -73,7 +73,7 @@ actor EngineResolver {
         if environment.supportsLocalEngine(requestedLocal) {
             localName = requestedLocal
         } else {
-            let intelDefault = Platform.defaultLocalEngine(appleSilicon: false)
+            let intelDefault = Platform.multilingualLocalEngine(appleSilicon: false)
             if environment.supportsLocalEngine(intelDefault) {
                 FileHandle.standardError.write(Data(
                     "warning: \(requestedLocal) needs Apple Silicon — using \(intelDefault) locally\n".utf8
@@ -122,7 +122,7 @@ actor EngineResolver {
         let configured = Config.transcriptionLocalEngine()
         let resolved = environment.supportsLocalEngine(configured)
             ? configured
-            : Platform.defaultLocalEngine(appleSilicon: false)
+            : Platform.multilingualLocalEngine(appleSilicon: false)
         return try await local(resolved)
     }
 

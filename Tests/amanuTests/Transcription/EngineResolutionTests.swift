@@ -49,7 +49,7 @@ struct EngineResolutionTests {
             onStop: { nil })
         await coordinator.drainPending(in: recordings.root)
 
-        #expect(Self.engine(of: offline) == "parakeet")
+        #expect(Self.engine(of: offline) == "georgian-gigaam")
         #expect(Self.engine(of: online) == "assemblyai")
     }
 

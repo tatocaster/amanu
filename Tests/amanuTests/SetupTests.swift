@@ -1368,7 +1368,7 @@ private final class TranscriptionStore {
         case ["transcription", "engine"]: engine = value as? String
         case ["transcription", "cloud"]: cloud = value as? String ?? "assemblyai"
         case ["transcription", "local_engine"]:
-            localEngine = value as? String ?? "parakeet"
+            localEngine = value as? String ?? Config.defaultLocalEngine
         default: Issue.record("the form wrote \(path.joined(separator: ".")), which is not ours")
         }
     }
