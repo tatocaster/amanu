@@ -2,9 +2,9 @@
 
 ## Intent
 
-Get more accurate transcripts of Georgian meetings. The current engine
-(Georgian NeMo) stays, and a second one is added beside it, so both can be run
-on the same recording and compared before the default changes.
+Get more accurate transcripts of Georgian meetings. A second Georgian engine
+is added and becomes the default one. The current engine (Georgian NeMo) stays,
+so both can be run on the same recording and compared.
 
 TinyASR was the first idea. It scores about the same as the current model on
 published tests and needs a second runtime built from Rust. GigaAM Multilingual
@@ -17,7 +17,11 @@ branch already pins.
   from "Transcribe again", the Settings engine choices and the setup window.
 - Goal: the two Georgian engines are easy to tell apart. The current one is
   shown as "Georgian (NeMo)" everywhere, with its id `georgian` unchanged.
-- Non-goal: changing the default engine or anyone's saved setting.
+- Goal: GigaAM is the default Georgian engine. It is listed ahead of NeMo
+  everywhere, and the owner's Mac is switched to it once the new build is in
+  place. Not before: an older build reads an unknown engine id as `auto`, which
+  may upload to a cloud service.
+- Non-goal: the factory default of a fresh install, which stays Parakeet.
 - Non-goal: Windows, live transcription, TinyASR, using the model's other 20
   languages.
 - Anti-goal: a transcript that silently loses speech. See "The blank window
@@ -52,17 +56,17 @@ way, and the runtime's own long-form mode loses 64% on the joined clips.
 So this engine cuts its own pieces:
 
 - Cut at the quietest 200 ms between 8 and 15 seconds into each piece.
-- If a piece that contains sound yields under 4 tokens per second, split it at
-  its quietest middle point and decode both halves, down to 3 seconds. Keep
-  whichever result has more text.
-- A silent piece is not retried, so a mostly muted microphone track stays fast.
+- If a piece that contains sound yields under 6 letters per second (4 tokens
+  per second in the trial), split it at its quietest middle point and decode
+  both halves, down to 3 seconds. Keep whichever result has more text.
+- A silent piece, one whose peak is under `AudioLevel.speechThreshold`, is not
+  retried, so a mostly muted microphone track stays fast.
 
 ## Approaches
 
-1. **A full local engine beside the current one (proposed).** Shows up
-   everywhere an engine can be picked, has a download button with progress, and
-   making it the default later is one click. Costs a fourth card in the setup
-   window.
+1. **A full local engine beside the current one (picked).** Shows up
+   everywhere an engine can be picked, can be the default, and has a download
+   button with progress. Costs a fourth card in the setup window.
 2. **Only in "Transcribe again".** Less UI, as Windows does for `georgian-fc`.
    It needs a special case, starts an 828 MB download with no button for it,
    and has to be redone if the model wins.
@@ -111,4 +115,3 @@ So this engine cuts its own pieces:
 ## Left to the builder
 
 - How the shared engine code is split, and the exact wording on the card.
-- How "contains sound" is decided, preferably with a level check the app has.
