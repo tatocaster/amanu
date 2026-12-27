@@ -287,7 +287,7 @@ actor GeorgianEngine: TranscriptionEngine {
     }
 }
 
-private final class GeorgianCPPRuntime: GeorgianRuntime, @unchecked Sendable {
+final class GeorgianCPPRuntime: GeorgianRuntime, @unchecked Sendable {
     enum RuntimeError: Swift.Error, CustomStringConvertible {
         case openFailed(String)
         case notPrepared
@@ -304,6 +304,13 @@ private final class GeorgianCPPRuntime: GeorgianRuntime, @unchecked Sendable {
 
     private let lock = NSLock()
     private var session: OpaquePointer?
+    private let language: String?
+
+    /// A nil language leaves the choice to the model, which is right for a
+    /// model that knows only one.
+    init(language: String? = nil) {
+        self.language = language
+    }
 
     func prepare(model: URL) async throws {
         try await DedicatedThread.run("georgian load") { [self] in try load(model) }
@@ -363,10 +370,15 @@ private final class GeorgianCPPRuntime: GeorgianRuntime, @unchecked Sendable {
             defer { transcribe_set_abort_callback(session, nil, nil) }
             var params = transcribe_run_params()
             transcribe_run_params_init(&params)
-            params.language = nil
-            let status = samples.withUnsafeBufferPointer {
-                transcribe_run(session, $0.baseAddress, Int32($0.count), &params)
+            // The C string is only valid inside `withCString`, so the whole
+            // run happens there.
+            func run(_ languageCode: UnsafePointer<CChar>?) -> transcribe_status {
+                params.language = languageCode
+                return samples.withUnsafeBufferPointer {
+                    transcribe_run(session, $0.baseAddress, Int32($0.count), &params)
+                }
             }
+            let status = language.map { $0.withCString { run($0) } } ?? run(nil)
             if status == TRANSCRIBE_ERR_ABORTED { throw CancellationError() }
             if status == TRANSCRIBE_ERR_INPUT_TOO_SHORT { return [] }
             guard status == TRANSCRIBE_OK else {

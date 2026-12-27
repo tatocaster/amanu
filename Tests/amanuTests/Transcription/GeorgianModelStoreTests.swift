@@ -24,6 +24,25 @@ struct GeorgianModelStoreTests {
         #expect(GeorgianModelStore().directory.path.hasSuffix("amanu/models/georgian"))
     }
 
+    @Test("The GigaAM manifest pins the multilingual v2 GGUF")
+    func gigaAMManifest() {
+        let manifest = GeorgianModelStore.gigaAMManifest
+        #expect(manifest.id == "gigaam-multilingual-v2-e2e-rnnt-q8_0")
+        #expect(manifest.fileName == "gigaam-multilingual-v2-e2e-rnnt-Q8_0.gguf")
+        #expect(manifest.revision == "900498822f139362454a97a487a9e9778ca57b01")
+        #expect(manifest.downloadURL.absoluteString == "https://huggingface.co/handy-computer/gigaam-multilingual-v2-e2e-rnnt-gguf/resolve/900498822f139362454a97a487a9e9778ca57b01/gigaam-multilingual-v2-e2e-rnnt-Q8_0.gguf?download=true")
+        #expect(manifest.expectedBytes == 827_548_800)
+        #expect(manifest.sha256 == "7918692c4479aef98a73df426df7d0487919676880f5ce667d8c484413cfaf03")
+        #expect(GeorgianModelStore.gigaAMAdvertisedDownloadBytes == 827_548_800)
+    }
+
+    @Test("The GigaAM store lives in models/georgian-gigaam")
+    func gigaAMDirectory() {
+        let store = GeorgianModelStore.gigaAM()
+        #expect(store.directory.path.hasSuffix("amanu/models/georgian-gigaam"))
+        #expect(store.manifest == GeorgianModelStore.gigaAMManifest)
+    }
+
     @Test("A verified Georgian model is installed atomically with byte progress")
     func verifiedDownload() async throws {
         let directory = temporaryDirectory()

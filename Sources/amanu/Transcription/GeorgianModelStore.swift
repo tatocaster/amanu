@@ -24,6 +24,27 @@ struct GeorgianModelStore: Sendable {
 
     static let advertisedDownloadBytes: Int64 = defaultManifest.expectedBytes
 
+    // GigaAM Multilingual v2 in the same quantisation. It is about six times
+    // the size of the NeMo model and makes about half as many mistakes.
+    static let gigaAMManifest = Manifest(
+        id: "gigaam-multilingual-v2-e2e-rnnt-q8_0",
+        fileName: "gigaam-multilingual-v2-e2e-rnnt-Q8_0.gguf",
+        revision: "900498822f139362454a97a487a9e9778ca57b01",
+        downloadURL: URL(string:
+            "https://huggingface.co/handy-computer/gigaam-multilingual-v2-e2e-rnnt-gguf/resolve/900498822f139362454a97a487a9e9778ca57b01/gigaam-multilingual-v2-e2e-rnnt-Q8_0.gguf?download=true"
+        )!,
+        expectedBytes: 827_548_800,
+        sha256: "7918692c4479aef98a73df426df7d0487919676880f5ce667d8c484413cfaf03")
+
+    static let gigaAMAdvertisedDownloadBytes: Int64 = gigaAMManifest.expectedBytes
+
+    static func gigaAM() -> GeorgianModelStore {
+        GeorgianModelStore(
+            directory: Home.current.url.appendingPathComponent(
+                "Library/Application Support/amanu/models/georgian-gigaam", isDirectory: true),
+            manifest: gigaAMManifest)
+    }
+
     private let store: VerifiedModelStore
 
     init(
