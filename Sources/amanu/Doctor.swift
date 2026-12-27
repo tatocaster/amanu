@@ -486,20 +486,25 @@ enum DoctorReport {
             return Check(
                 name: "transcription",
                 status: .warn("parakeet needs Apple Silicon — will use local \(local) instead"),
-                remediation: "switch to whisper or georgian in Settings, or add a cloud key"
+                remediation: "switch to whisper, Georgian (GigaAM) or Georgian (NeMo) in Settings, "
+                    + "or add a cloud key"
             )
         }
         switch local {
         case "whisper": return checkVerifiedLocal(
             name: "whisper", downloaded: WhisperModelStore().bytesOnDisk > 0, sizeLabel: "~550 MB")
+        case "georgian-gigaam": return checkVerifiedLocal(
+            name: "georgian-gigaam", label: "Georgian (GigaAM)",
+            downloaded: GeorgianModelStore.gigaAM().bytesOnDisk > 0, sizeLabel: "~830 MB")
         case "georgian": return checkVerifiedLocal(
-            name: "georgian", downloaded: GeorgianModelStore().bytesOnDisk > 0, sizeLabel: "~135 MB")
+            name: "georgian", label: "Georgian (NeMo)",
+            downloaded: GeorgianModelStore().bytesOnDisk > 0, sizeLabel: "~135 MB")
         default: return checkParakeet()
         }
     }
 
     private static func checkVerifiedLocal(
-        name: String, downloaded: Bool, sizeLabel: String
+        name: String, label: String? = nil, downloaded: Bool, sizeLabel: String
     ) -> Check {
         let policy = Config.transcriptionLanguagePolicy(for: name)
         if let reason = policy.unsupportedReason(engine: name, model: name) {
@@ -512,7 +517,7 @@ enum DoctorReport {
         }
         return Check(
             name: "transcription",
-            status: .warn("\(name) model not downloaded (\(sizeLabel))"),
+            status: .warn("\(label ?? name) model not downloaded (\(sizeLabel))"),
             remediation: "downloads automatically on first transcription — record a short test session while online"
         )
     }

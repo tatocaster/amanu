@@ -18,7 +18,7 @@ on your computer.
 | Requirements | macOS 14.2 or later; universal app | Windows 11 24H2 or later, x64 |
 | Signing | Apple Developer ID, notarized | Microsoft Artifact Signing, Fands Software LLC |
 | Recording | Automatic and manual; microphone and call audio | Automatic and manual; microphone and call audio |
-| Local transcription | Parakeet on Apple Silicon; Whisper, Georgian on Apple Silicon and Intel | Parakeet, Whisper, Georgian on x64 |
+| Local transcription | Parakeet on Apple Silicon; Whisper, Georgian (GigaAM), Georgian (NeMo) on Apple Silicon and Intel | Parakeet, Whisper, Georgian on x64 |
 | Cloud transcription | AssemblyAI, OpenAI, ElevenLabs | AssemblyAI, OpenAI, ElevenLabs |
 | Summaries | Claude Code, Codex, Anthropic, OpenAI, OpenAI-compatible, Ollama | Claude Code, Codex, Anthropic, OpenAI, OpenAI-compatible, Ollama |
 | Live transcript | Separate local streaming model | Separate local streaming model |
@@ -65,8 +65,9 @@ can be published at different times; release tags and update feeds remain separa
 Recording always happens on your computer. Amanu can also transcribe and
 summarize a meeting without sending its contents anywhere:
 
-- Parakeet, Whisper, and Georgian provide local transcription on macOS. Parakeet
-  requires Apple Silicon; Whisper and Georgian also run on Intel CPUs. The
+- Parakeet, Whisper, Georgian (GigaAM), and Georgian (NeMo) provide local
+  transcription on macOS. Parakeet requires Apple Silicon; Whisper and both
+  Georgian engines also run on Intel CPUs. The
   Windows app offers Parakeet, Whisper, and Georgian, bundles its x64 runtime and
   downloads the selected model from Settings.
 - The optional live transcript runs locally.
@@ -272,7 +273,7 @@ are included in this repository. Amanu has no published Chocolatey package yet.
 - macOS 14.2 or later.
 - Apple Silicon for Parakeet, live transcription, and local speaker diarization.
 - The distributed app is universal (`arm64` and `x86_64`). On Intel, recording,
-  cloud transcription, and local Whisper/Georgian on CPU are available, though
+  cloud transcription, and local Whisper and both Georgian engines on CPU are available, though
   the app has not yet been validated on physical Intel hardware. See
   [Old Macs](docs/old-macs.md) for the measured boundaries.
 
@@ -457,8 +458,13 @@ only explicit decisions (including a chosen language mode). A compact example:
   launch. With transcription off it runs once the recording is archived; a
   recording that could not be transcribed does not run it.
 - `transcription.*` covers `enabled`, `engine`, `cloud`, `local_engine`, `model`, `language`, and `local_diarization`.
-  `local_engine` is `parakeet` by default on Apple Silicon (or `whisper` on Intel), `whisper`, or `georgian`; Whisper
-  downloads about 550 MB once. Georgian downloads about 135 MB and runs
+  `local_engine` is `parakeet` by default on Apple Silicon (or `whisper` on Intel), `whisper`, `georgian-gigaam`, or `georgian`; Whisper
+  downloads about 550 MB once. `georgian-gigaam`, shown as Georgian (GigaAM),
+  downloads about 830 MB once and is Georgian-only. It is GigaAM Multilingual v2,
+  MIT licence, from
+  `handy-computer/gigaam-multilingual-v2-e2e-rnnt-gguf`; Amanu cuts long
+  recordings at pauses and decodes a piece that comes back blank again in
+  halves. `georgian`, shown as Georgian (NeMo), downloads about 135 MB and runs
   locally through Handy's `transcribe.cpp` Metal/CPU runtime. It is Georgian-only;
   Amanu splits long recordings into 20-second pieces to stay inside its trained
   utterance window. The model is EchoesML/Georgian-NeMo, converted to GGUF by
@@ -478,7 +484,7 @@ only explicit decisions (including a chosen language mode). A compact example:
   default to automatic detection. Fixed mode does not silently add English.
   A model that cannot honour a fixed language reports an actionable error:
   Parakeet v3 offers script hints rather than a fixed recognition language;
-  Georgian is Georgian-only and Parakeet v2 is English-only.
+  both Georgian engines are Georgian-only and Parakeet v2 is English-only.
   With no explicit mode, old `transcription.language` configurations keep
   their former primary-language-plus-English policy until the user selects
   a mode. The old `transcription.whisper.language` key is read only for legacy

@@ -184,7 +184,8 @@ struct SetupProgress: Equatable {
     static func modelName(_ engine: String) -> String {
         switch engine {
         case "whisper": return "Whisper"
-        case "georgian": return "Georgian"
+        case "georgian-gigaam": return "Georgian (GigaAM)"
+        case "georgian": return "Georgian (NeMo)"
         default: return "parakeet"
         }
     }

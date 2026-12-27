@@ -26,6 +26,7 @@ struct ModelStorage {
         enum Kind: Equatable {
             case parakeet
             case whisper
+            case georgianGigaAM
             case georgian
             case live
         }
@@ -47,12 +48,14 @@ struct ModelStorage {
 
     private let live: LiveTranscriptionModelStore
     private let whisper: WhisperModelStore
+    private let georgianGigaAM: GeorgianModelStore
     private let georgian: GeorgianModelStore
     private let parakeetCache: @Sendable (AsrModelVersion) -> URL
 
     init(
         live: LiveTranscriptionModelStore = LiveTranscriptionModelStore(),
         whisper: WhisperModelStore = WhisperModelStore(),
+        georgianGigaAM: GeorgianModelStore = .gigaAM(),
         georgian: GeorgianModelStore = GeorgianModelStore(),
         parakeetCache: @escaping @Sendable (AsrModelVersion) -> URL = {
             AsrModels.defaultCacheDirectory(for: $0)
@@ -60,6 +63,7 @@ struct ModelStorage {
     ) {
         self.live = live
         self.whisper = whisper
+        self.georgianGigaAM = georgianGigaAM
         self.georgian = georgian
         self.parakeetCache = parakeetCache
     }
@@ -89,6 +93,7 @@ struct ModelStorage {
             }
         }
         models.append(whisperModel())
+        models.append(georgianGigaAMModel())
         models.append(georgianModel())
         let live = liveModel()
         if appleSilicon || live.isDownloaded {
@@ -114,6 +119,15 @@ struct ModelStorage {
             directory: whisper.directory,
             bytes: whisper.bytesOnDisk,
             advertisedBytes: Int(WhisperModelStore.advertisedDownloadBytes))
+    }
+
+    func georgianGigaAMModel() -> Model {
+        Model(
+            kind: .georgianGigaAM,
+            name: "Georgian (GigaAM)",
+            directory: georgianGigaAM.directory,
+            bytes: georgianGigaAM.bytesOnDisk,
+            advertisedBytes: Int(GeorgianModelStore.gigaAMAdvertisedDownloadBytes))
     }
 
     func georgianModel() -> Model {
@@ -163,11 +177,12 @@ struct ModelStorage {
         liveEnabled: Bool
     ) -> [(path: [String], value: Any?)] {
         switch kind {
-        case .parakeet, .whisper, .georgian:
+        case .parakeet, .whisper, .georgianGigaAM, .georgian:
             let deleted: String
             switch kind {
             case .parakeet: deleted = "parakeet"
             case .whisper: deleted = "whisper"
+            case .georgianGigaAM: deleted = "georgian-gigaam"
             case .georgian: deleted = "georgian"
             case .live: preconditionFailure("handled below")
             }

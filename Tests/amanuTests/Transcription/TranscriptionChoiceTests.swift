@@ -239,6 +239,7 @@ struct TranscriptionChoiceTests {
     @Test("On Intel Macs Whisper and Georgian stay available while Parakeet resolves to Whisper")
     func intelSupportsWhisperAndGeorgian() {
         #expect(Platform.supportsLocalEngine("whisper", appleSilicon: false))
+        #expect(Platform.supportsLocalEngine("georgian-gigaam", appleSilicon: false))
         #expect(Platform.supportsLocalEngine("georgian", appleSilicon: false))
         #expect(!Platform.supportsLocalEngine("parakeet", appleSilicon: false))
         #expect(Platform.resolvedLocalEngine("parakeet", appleSilicon: false) == "whisper")

@@ -185,8 +185,12 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
     /// it did cost, and only this one can be trusted once the files exist.
     private let modelStorage = ModelStorage()
     private let whisperModelStore = WhisperModelStore()
+    private let georgianGigaAMModelStore = GeorgianModelStore.gigaAM()
     private let georgianModelStore = GeorgianModelStore()
     private var whisperDownloadTask: Task<Void, Never>?
+    /// Its own task, so that fetching one Georgian model never cancels or
+    /// stands in for the other.
+    private var georgianGigaAMDownloadTask: Task<Void, Never>?
     private var georgianDownloadTask: Task<Void, Never>?
     private var liveDownloadTask: Task<Void, Never>?
     private var liveDownloading = false
@@ -382,6 +386,8 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
         parakeetProgress = nil
         whisperDownloadTask?.cancel()
         whisperDownloadTask = nil
+        georgianGigaAMDownloadTask?.cancel()
+        georgianGigaAMDownloadTask = nil
         georgianDownloadTask?.cancel()
         georgianDownloadTask = nil
     }
@@ -424,6 +430,9 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
             ("whisper", "Whisper large-v3-turbo", localised(
                 "Best multilingual accuracy · about 550 MB",
                 "Лучшая точность на разных языках · около 550 МБ")),
+            ("georgian-gigaam", "Georgian (GigaAM)", localised(
+                "Best on Georgian, Georgian only · about 830 MB",
+                "Лучшая для грузинского, только грузинский · около 830 МБ")),
             ("georgian", "Georgian (NeMo)", localised(
                 "Georgian only · about 135 MB",
                 "Только грузинский · около 135 МБ")),
@@ -469,10 +478,17 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
         progress.alignment = .centerY
         progress.spacing = 8
 
-        let localOptions = NSStackView(views: [SetupLayout.cards(localEngineCards.cards), progress])
+        // Two rows of two: four cards in one row are too narrow for their own
+        // words, and the text ran over the borders. The Georgian pair ends up
+        // side by side, which is where the choice between them is made.
+        let localOptions = NSStackView(views: [
+            SetupLayout.cards(Array(localEngineCards.cards.prefix(2))),
+            SetupLayout.cards(Array(localEngineCards.cards.dropFirst(2))),
+            progress,
+        ])
         localOptions.orientation = .vertical
         localOptions.alignment = .leading
-        localOptions.spacing = 9
+        localOptions.spacing = SetupLayout.cardGap
         localOptions.edgeInsets = NSEdgeInsets(top: 0, left: 58, bottom: 13, right: 14)
         for option in localOptions.arrangedSubviews {
             option.widthAnchor.constraint(
@@ -1444,11 +1460,26 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
         parakeetStatus.stringValue = ""
         if engine == "whisper" {
             downloadWhisperIfNeeded()
+        } else if engine == "georgian-gigaam" {
+            downloadGeorgianGigaAMIfNeeded()
         } else if engine == "georgian" {
             downloadGeorgianIfNeeded()
         } else {
             downloadParakeetIfNeeded()
         }
+    }
+
+    private func downloadGeorgianGigaAMIfNeeded() {
+        guard georgianGigaAMModelStore.bytesOnDisk == 0, georgianGigaAMDownloadTask == nil
+        else { return }
+        georgianGigaAMDownloadTask = startVerifiedDownload(
+            engine: "georgian-gigaam",
+            asset: GeorgianModelStore.gigaAMManifest.id,
+            download: { [georgianGigaAMModelStore] progress in
+                _ = try await georgianGigaAMModelStore.download(progress: progress)
+            },
+            clearTask: { [weak self] in self?.georgianGigaAMDownloadTask = nil })
+        refresh()
     }
 
     private func downloadGeorgianIfNeeded() {
@@ -1751,7 +1782,7 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
                 engine == "auto" && Platform.supportsAnyLocalEngine
                 ? localised(" Local fallback (\(local)): ", " Резервный локальный движок (\(local)): ") + unsupported
                 : " " + unsupported
-        } else if local == "georgian" {
+        } else if local == "georgian-gigaam" || local == "georgian" {
             note +=
                 engine == "auto"
                 ? localised(
@@ -1997,6 +2028,7 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
         guard Platform.supportsLocalEngine(engine) else { return true }
         switch engine {
         case "whisper": return whisperModelStore.bytesOnDisk > 0
+        case "georgian-gigaam": return georgianGigaAMModelStore.bytesOnDisk > 0
         case "georgian": return georgianModelStore.bytesOnDisk > 0
         default: return parakeetIsHere()
         }
@@ -2298,6 +2330,7 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
     private func localModel(_ id: String) -> ModelStorage.Model {
         switch id {
         case "whisper": return modelStorage.whisperModel()
+        case "georgian-gigaam": return modelStorage.georgianGigaAMModel()
         case "georgian": return modelStorage.georgianModel()
         default: return modelStorage.parakeet(version: ParakeetEngine.configuredVersion())
         }
@@ -2310,6 +2343,7 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
     private func localModelIsDownloading(_ id: String) -> Bool {
         switch id {
         case "whisper": return whisperDownloadTask != nil
+        case "georgian-gigaam": return georgianGigaAMDownloadTask != nil
         case "georgian": return georgianDownloadTask != nil
         default: return parakeetDownload != nil
         }
@@ -2318,6 +2352,7 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
     private func localModelMegabytes(_ id: String) -> Int {
         switch id {
         case "whisper": 550
+        case "georgian-gigaam": 830
         case "georgian": 135
         default: Self.parakeetMegabytes
         }
@@ -2367,7 +2402,7 @@ final class SetupForm: NSObject, NSTextFieldDelegate {
             missingLocalModel: localModelIsWantedAndMissing
                 ? transcriptionChoice.localEngine : nil,
             localModelDownloading: parakeetDownload != nil || whisperDownloadTask != nil
-                || georgianDownloadTask != nil,
+                || georgianGigaAMDownloadTask != nil || georgianDownloadTask != nil,
             liveModelWanted: liveLocal,
             liveModelReady: liveLocal && liveModelStore.isReady(language: prompt),
             liveModelDownloading: liveDownloading,

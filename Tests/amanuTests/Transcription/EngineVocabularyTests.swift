@@ -19,7 +19,7 @@ struct EngineVocabularyTests {
                     to: home.keysDirectory.appendingPathComponent(service))
             }
             return [
-                ParakeetEngine(), WhisperEngine(), GeorgianEngine(),
+                ParakeetEngine(), WhisperEngine(), GeorgianGigaAMEngine(), GeorgianEngine(),
                 try AssemblyAIEngine(), try OpenAITranscriptionEngine(), try ElevenLabsEngine(),
             ]
         }
@@ -56,5 +56,16 @@ struct EngineVocabularyTests {
                 engine: engine.name, provenance: engine.model)
             #expect(model != "custom" && model != "unknown", "\(engine.name): \(engine.model)")
         }
+    }
+
+    @Test("The GigaAM model is reported as its own word, and any other as custom")
+    func georgianGigaAMModelWord() {
+        #expect(AnalyticsCatalogue.transcriptionModel(
+            engine: "georgian-gigaam", provenance: GeorgianModelStore.gigaAMManifest.id)
+            == "georgian-gigaam")
+        #expect(AnalyticsCatalogue.transcriptionModel(
+            engine: "georgian-gigaam", provenance: "private-fine-tune") == "custom")
+        #expect(AnalyticsCatalogue.sanitized(["model": "georgian-gigaam"])["model"] as? String
+            == "georgian-gigaam")
     }
 }

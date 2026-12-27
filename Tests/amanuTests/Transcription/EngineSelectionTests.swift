@@ -59,6 +59,14 @@ struct EngineSelectionTests {
         #expect(Self.choice("georgian", key: false, localModels: false) == .unavailable)
     }
 
+    @Test("Georgian (GigaAM) is a local engine")
+    func georgianGigaAMIsLocal() {
+        #expect(Self.choice("georgian-gigaam", key: true, localModels: true) == .local)
+        #expect(Self.choice("georgian-gigaam", key: true, localModels: false) == .cloud)
+        #expect(Self.choice("georgian-gigaam", key: false, localModels: false) == .unavailable)
+        #expect(EngineResolver.localEngine(named: "georgian-gigaam") is GeorgianGigaAMEngine)
+    }
+
     /// GigaAM was a local engine; reading its retired id as auto would upload
     /// audio from someone who chose to keep it on this Mac.
     @Test("A config still naming gigaam stays local rather than reaching the cloud",

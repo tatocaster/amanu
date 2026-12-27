@@ -494,6 +494,8 @@ struct SettingsSchemaTests {
             return
         }
         #expect(options.contains("georgian"))
+        #expect(options.firstIndex(of: "georgian-gigaam")
+            == options.firstIndex(of: "georgian").map { $0 - 1 })
         #expect(!options.contains("gigaam"))
     }
 }

@@ -82,7 +82,7 @@ enum TranscriptionLanguagePolicy: Equatable, Sendable {
                 "This Parakeet model cannot fix the recognition language. Choose Auto or a different engine, such as Whisper.",
                 "Эта модель Parakeet не умеет фиксировать язык распознавания. Выберите «Автоматически» или другой движок, например Whisper."
             )
-        case "georgian" where code != "ka":
+        case "georgian-gigaam" where code != "ka", "georgian" where code != "ka":
             return localised(
                 "The Georgian engine recognises Georgian only.",
                 "Грузинский движок распознаёт только грузинский язык.")

@@ -14,7 +14,8 @@ struct TranscriptVersionsTests {
     @Test("Versions made with GigaAM keep their name")
     func gigaamNameSurvives() {
         #expect(RecordingsEngineName.name("gigaam") == "GigaAM")
-        #expect(RecordingsEngineName.name("georgian") == "Georgian")
+        #expect(RecordingsEngineName.name("georgian-gigaam") == "Georgian (GigaAM)")
+        #expect(RecordingsEngineName.name("georgian") == "Georgian (NeMo)")
     }
 
     private func archives(_ dir: URL) -> [URL] {

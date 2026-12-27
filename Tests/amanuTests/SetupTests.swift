@@ -786,6 +786,13 @@ struct SetupTests {
         let parakeet = try #require(cards.first { $0.id == "parakeet" })
         let whisper = try #require(cards.first { $0.id == "whisper" })
         let georgian = try #require(cards.first { $0.id == "georgian" })
+        let gigaAM = try #require(cards.first { $0.id == "georgian-gigaam" })
+        let locals = ["parakeet", "whisper", "georgian-gigaam", "georgian"]
+        #expect(cards.map(\.id).filter(locals.contains) == locals)
+        // Four cards in one row are too narrow for their text.
+        #expect(parakeet.superview === whisper.superview)
+        #expect(gigaAM.superview === georgian.superview)
+        #expect(whisper.superview !== gigaAM.superview)
         let copy = { (card: ChoiceCard) in
             card.allDescendants.compactMap { ($0 as? NSTextField)?.stringValue }
         }
@@ -797,7 +804,10 @@ struct SetupTests {
         #expect(copy(georgian).contains {
             $0.contains("Georgian only") && $0.contains("135 MB")
         })
-        for id in ["parakeet", "whisper", "georgian"] {
+        #expect(copy(gigaAM).contains {
+            $0.contains("Best on Georgian, Georgian only") && $0.contains("830 MB")
+        })
+        for id in locals {
             let card = try #require(cards.first { $0.id == id })
             #expect(card.allDescendants.compactMap { $0 as? NSButton }.contains {
                 $0.identifier?.rawValue == "transcription.download.\(id)"

@@ -129,6 +129,12 @@ struct TranscriptionLanguagePolicyTests {
             try TranscriptionLanguagePolicy.fixed("en").validate(engine: "georgian", model: "georgian")
         }
         try TranscriptionLanguagePolicy.fixed("ka").validate(engine: "georgian", model: "georgian")
+        #expect(throws: TranscriptionLanguagePolicy.ConfigurationError.self) {
+            try TranscriptionLanguagePolicy.fixed("ru").validate(
+                engine: "georgian-gigaam", model: "georgian-gigaam")
+        }
+        try TranscriptionLanguagePolicy.fixed("ka").validate(
+            engine: "georgian-gigaam", model: "georgian-gigaam")
         try TranscriptionLanguagePolicy.fixed("en").validate(engine: "parakeet", model: "v2")
     }
 

@@ -22,7 +22,8 @@ final class RecordingsWindow: NSObject {
         }
         engines += [
             .init(id: "whisper", title: "Whisper"),
-            .init(id: "georgian", title: "Georgian"),
+            .init(id: "georgian-gigaam", title: "Georgian (GigaAM)"),
+            .init(id: "georgian", title: "Georgian (NeMo)"),
             .init(id: "assemblyai", title: "AssemblyAI"),
             .init(id: "openai", title: "OpenAI"),
             .init(id: "elevenlabs", title: "ElevenLabs"),

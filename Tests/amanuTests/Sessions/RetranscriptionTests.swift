@@ -510,6 +510,8 @@ struct RetranscriptionTests {
         SessionState.update(dir, with: [SessionState.Key.transcriptionEngine: "gigaam"])
         #expect(EngineResolver.configuredEngine(for: dir) == "whisper")
 
+        #expect(Config.resolvingRetired("gigaam") != "georgian-gigaam")
+
         SessionState.update(dir, with: [SessionState.Key.transcriptionEngine: "parakeet"])
         #expect(EngineResolver.configuredEngine(for: dir) == "parakeet")
     }
@@ -521,7 +523,7 @@ struct RetranscriptionTests {
         defer { try? FileManager.default.removeItem(at: dir) }
 
         #expect(RecordingsWindow.retranscriptionEngines.map(\.id)
-            == ["parakeet", "whisper", "georgian", "assemblyai", "openai", "elevenlabs"])
+            == ["parakeet", "whisper", "georgian-gigaam", "georgian", "assemblyai", "openai", "elevenlabs"])
         RecordingsWindow.markForRetranscription(dir, engine: "whisper")
         #expect(SessionState.value(dir, SessionState.Key.transcriptionEngine) as? String
             == "whisper")

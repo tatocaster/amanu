@@ -218,6 +218,7 @@ actor EngineResolver {
 
     static func localEngine(named name: String) -> TranscriptionEngine {
         if name == "whisper" { return WhisperEngine() }
+        if name == "georgian-gigaam" { return GeorgianGigaAMEngine() }
         if name == "georgian" { return GeorgianEngine() }
         return ParakeetEngine()
     }

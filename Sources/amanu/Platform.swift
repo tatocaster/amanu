@@ -31,7 +31,7 @@ enum Platform {
         appleSilicon: Bool = supportsAppleSiliconModels
     ) -> Bool {
         switch engine {
-        case "whisper", "georgian": return true
+        case "whisper", "georgian-gigaam", "georgian": return true
         case "parakeet": return appleSilicon
         default: return false
         }

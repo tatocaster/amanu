@@ -168,9 +168,10 @@ enum SettingsSchema {
             return liveEntries + [
                 Entry(["transcription", "engine"], localised("Engine", "Движок"),
                       localised(
-                          "auto: the cloud engine when there's a key and the network answers, local Whisper or georgian otherwise; parakeet needs Apple Silicon.",
-                          "auto — облачный движок, когда есть ключ и отвечает сеть, иначе локальные Whisper или georgian; parakeet нужен Apple Silicon."),
-                      .choice(["auto", "assemblyai", "openai", "elevenlabs", "whisper", "georgian"]),
+                          "auto: the cloud engine when there's a key and the network answers, local Whisper, Georgian (GigaAM) or Georgian (NeMo) otherwise; parakeet needs Apple Silicon.",
+                          "auto — облачный движок, когда есть ключ и отвечает сеть, иначе локальные Whisper, Georgian (GigaAM) или Georgian (NeMo); parakeet нужен Apple Silicon."),
+                      .choice(["auto", "assemblyai", "openai", "elevenlabs", "whisper",
+                               "georgian-gigaam", "georgian"]),
                       default: "auto", askedInSetup: true),
                 Entry(["transcription", "cloud"], localised("Cloud engine", "Облачный движок"),
                       localised(
@@ -180,11 +181,11 @@ enum SettingsSchema {
                 Entry(["transcription", "local_engine"],
                       localised("Local engine", "Локальный движок"),
                       localised(
-                          "Which private model auto uses when the cloud is unavailable. Whisper and georgian run on Intel CPUs; "
-                              + "georgian transcribes Georgian only.",
-                          "Какую локальную модель auto использует, когда облако недоступно. Whisper и georgian работают на Intel; "
-                              + "georgian расшифровывает только грузинский."),
-                      .choice(["whisper", "georgian"]),
+                          "Which private model auto uses when the cloud is unavailable. Whisper, Georgian (GigaAM) and Georgian (NeMo) "
+                              + "run on Intel CPUs; both Georgian engines transcribe Georgian only.",
+                          "Какую локальную модель auto использует, когда облако недоступно. Whisper, Georgian (GigaAM) и Georgian (NeMo) "
+                              + "работают на Intel; обе грузинские модели расшифровывают только грузинский."),
+                      .choice(["whisper", "georgian-gigaam", "georgian"]),
                       default: "whisper", askedInSetup: true),
             ]
         }
@@ -193,7 +194,8 @@ enum SettingsSchema {
                   localised(
                       "auto: the cloud engine when there's a key and the network answers, parakeet otherwise.",
                       "auto — облачный движок, когда есть ключ и отвечает сеть, иначе parakeet."),
-                      .choice(["auto", "assemblyai", "openai", "elevenlabs", "parakeet", "whisper", "georgian"]), default: "auto", askedInSetup: true),
+                      .choice(["auto", "assemblyai", "openai", "elevenlabs", "parakeet", "whisper",
+                               "georgian-gigaam", "georgian"]), default: "auto", askedInSetup: true),
             Entry(["transcription", "cloud"], localised("Cloud engine", "Облачный движок"),
                   localised(
                       "Which service auto uploads to when a key is available.",
@@ -203,10 +205,10 @@ enum SettingsSchema {
                   localised("Local engine", "Локальный движок"),
                   localised(
                       "Which private model auto uses when the cloud is unavailable. "
-                          + "georgian transcribes Georgian only.",
+                          + "Georgian (GigaAM) and Georgian (NeMo) transcribe Georgian only.",
                       "Какую локальную модель auto использует, когда облако недоступно. "
-                          + "georgian расшифровывает только грузинский."),
-                  .choice(["parakeet", "whisper", "georgian"]),
+                          + "Georgian (GigaAM) и Georgian (NeMo) расшифровывают только грузинский."),
+                  .choice(["parakeet", "whisper", "georgian-gigaam", "georgian"]),
                   default: "parakeet", askedInSetup: true),
             Entry(["transcription", "model"], localised("Parakeet model", "Модель parakeet"),
                   localised(

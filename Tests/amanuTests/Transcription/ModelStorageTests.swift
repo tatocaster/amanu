@@ -36,6 +36,8 @@ struct ModelStorageTests {
         ModelStorage(
             live: LiveTranscriptionModelStore(root: root.appendingPathComponent("live")),
             whisper: WhisperModelStore(directory: root.appendingPathComponent("whisper")),
+            georgianGigaAM: GeorgianModelStore(
+                directory: root.appendingPathComponent("georgian-gigaam")),
             georgian: GeorgianModelStore(directory: root.appendingPathComponent("georgian")),
             parakeetCache: { version in
                 root.appendingPathComponent(version == .v2 ? "parakeet-v2" : "parakeet-v3")
@@ -62,7 +64,8 @@ struct ModelStorageTests {
         // because its row is where a person reads that it isn't here.
         let empty = storage.all(configured: .v3)
         #expect(empty.map(\.name) == [
-            "parakeet v3", "Whisper large-v3-turbo", "Georgian (NeMo)", "NVIDIA nemotron",
+            "parakeet v3", "Whisper large-v3-turbo", "Georgian (GigaAM)", "Georgian (NeMo)",
+            "NVIDIA nemotron",
         ])
         #expect(empty.allSatisfy { !$0.isDownloaded })
         #expect(storage.total(empty) == 0)
@@ -73,7 +76,8 @@ struct ModelStorageTests {
         _ = try Self.directory(root, "parakeet-v3", files: 4)
         let both = storage.all(configured: .v3)
         #expect(both.map(\.name) == [
-            "parakeet v3", "parakeet v2", "Whisper large-v3-turbo", "Georgian (NeMo)",
+            "parakeet v3", "parakeet v2", "Whisper large-v3-turbo", "Georgian (GigaAM)",
+            "Georgian (NeMo)",
             "NVIDIA nemotron",
         ])
         #expect(storage.total(both) == 6 * 1024)
@@ -87,6 +91,8 @@ struct ModelStorageTests {
         let storage = ModelStorage(
             live: store,
             whisper: WhisperModelStore(directory: root.appendingPathComponent("whisper")),
+            georgianGigaAM: GeorgianModelStore(
+                directory: root.appendingPathComponent("georgian-gigaam")),
             georgian: GeorgianModelStore(directory: root.appendingPathComponent("georgian")),
             parakeetCache: { _ in root })
 
@@ -135,6 +141,23 @@ struct ModelStorageTests {
             .parakeet, choice: cloudOnly, liveEnabled: false).isEmpty)
     }
 
+    @Test("Deleting one Georgian model leaves the other engine switched on")
+    func georgianModelsSwitchOffSeparately() {
+        for (chosen, kind, other) in [
+            ("georgian-gigaam", ModelStorage.Model.Kind.georgianGigaAM,
+             ModelStorage.Model.Kind.georgian),
+            ("georgian", .georgian, .georgianGigaAM),
+        ] {
+            let choice = TranscriptionChoice(
+                cloud: false, local: true, provider: "assemblyai", localEngine: chosen)
+            #expect(ModelStorage.updatesAfterDeleting(
+                other, choice: choice, liveEnabled: false).isEmpty)
+            #expect(ModelStorage.updatesAfterDeleting(
+                kind, choice: choice, liveEnabled: false).map(\.path)
+                == [["transcription", "enabled"]])
+        }
+    }
+
     @Test("Deleting the live model switches the live transcript off, once")
     func liveSwitchesOff() {
         let choice = TranscriptionChoice(cloud: true, local: true, provider: "assemblyai")
@@ -176,6 +199,8 @@ struct ModelStorageTests {
         let storage = ModelStorage(
             live: LiveTranscriptionModelStore(root: root.appendingPathComponent("live")),
             whisper: WhisperModelStore(directory: root.appendingPathComponent("whisper")),
+            georgianGigaAM: GeorgianModelStore(
+                directory: root.appendingPathComponent("georgian-gigaam")),
             georgian: GeorgianModelStore(directory: root.appendingPathComponent("georgian")),
             parakeetCache: { _ in root.appendingPathComponent("parakeet") })
 
